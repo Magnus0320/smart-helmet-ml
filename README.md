@@ -166,9 +166,9 @@ Full literature review in the project proposal document.
 
 | Role | Name |
 |---|---|
-| Hardware integration | Abhimanyu Arya |
-| Embedded programming | Ruhaab Sehgal |
-| Machine learning | Srijan Kanwal |
-| Dashboard & integration | Ujjwal Singh |
+| Hardware integration    | Ujjwal Singh    |
+| Embedded programming    | Ruhaab Sehgal   |
+| Machine learning        | Abhimanyu Arya  |
+| Dashboard & integration | Srijan Kanwal   |
 
 **Mentors:** Dr. Seemu Sharma · Dr. Nidhi Kalra
