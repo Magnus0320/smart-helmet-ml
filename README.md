@@ -8,7 +8,11 @@ label space: an int8 1D-CNN on the ESP32-S3 via TensorFlow Lite Micro, and an un
 on the dashboard host. The on-helmet model is the safety authority; the host model is an enrichment
 layer that adds imputation and uncertainty.
 
-Seven gas and environmental channels recorded, **five fed to the models**, seven hazard classes.
+Seven gas and environmental channels recorded, **five fed to the models** (as 7 input-tensor
+columns — H2S is 3 one-hot columns, not 1, per the 16 August hardware-alignment pass), **seven
+hazard classes in the dashboard/alarm vocabulary, three in the model's own label space**
+(`Safe`, `Methane_Risk`, `Combined_Hazard` — the other four are deterministic threshold alarms;
+see `INFERENCE_CONTRACT.md` §2.2 and `PC_MODEL_SPEC.md` §4.0c for why).
 No physiological sensing — heart rate was removed from scope on 9 August 2026
 (`INFERENCE_CONTRACT.md` v2.0). Temp and Hum are measured and stored but excluded from the models
 after the 11 August ablation measured them as actively harmful (`TINY_MODEL_SPEC.md` §1.7).
@@ -27,8 +31,8 @@ code in the firmware yet.
 |---|---|---|
 | Architecture | 1D-CNN (Conv1D × 2 → GAP → Dense) | + per-window validity bits injected post-pooling |
 | Parameters | 9,352 | ~10–12 k (est.) |
-| Input | `(10, 8)` at a nominal 1 Hz | `(10, 5)` on a 5 s tick, 50 s span, + 5 validity bits |
-| Output | 8-class softmax | **7-class** softmax + structural class masking |
+| Input | `(10, 8)` at a nominal 1 Hz | `(10, 7)` columns (H2S one-hot ×3) on a 5 s tick, 50 s span, + 5 validity bits |
+| Output | 8-class softmax | **3-class** softmax (`Safe`/`Methane_Risk`/`Combined_Hazard`) + structural class masking |
 | Quantization | int8, **no clamp** | int8, saturating clamp |
 | `.tflite` size | 18 KB | ~20 KB (est.) |
 | Tensor arena | 54 KB *(estimated, never measured)* | ≤64 KB, **to be measured on hardware** |
@@ -88,8 +92,8 @@ and recorded; the first five are model inputs.
 |---|---|---|---|---|---|---|
 | 0 | CO | **yes** | ppm | Winsen ZE07-CO (UART) | 1 Hz | yes |
 | 1 | CO2 | **yes** | ppm | Sensirion SCD40 (I2C) | 0.2 Hz | yes |
-| 2 | CH4 | **yes** | **normalized ADC** | Figaro NGM2611-E13 (analog) | ADC-limited | **no** |
-| 3 | H2S | **yes** | **normalized ADC** | DFRobot Fermion MEMS (analog) | ADC-limited | **no** |
+| 2 | CH4 | **yes** | **normalized ADC** | MQ-4 (analog) | ADC-limited | **no** |
+| 3 | H2S | **yes** | **3 one-hot columns** | DFRobot Fermion SEN0568 (digital state 0/1/2) | 2 Hz | **no** |
 | 4 | O2 | **yes** | % vol | DFRobot Gravity I2C (0x73) | 1 Hz | yes |
 | 5 | Temp | no | °C | SCD40 | 0.2 Hz | yes |
 | 6 | Hum | no | % RH | SCD40 | 0.2 Hz | yes |

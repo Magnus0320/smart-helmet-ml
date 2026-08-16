@@ -399,6 +399,13 @@ rescued by architecture changes. In dependency order:
    to ADC counts, then normalize against a per-session baseline `ADC₀`. This adds the physical
    device to the chain and makes "physics-grounded" a materially stronger claim than generating
    % vol directly ever was.
+
+   **H2S's part of this step is SUPERSEDED, 16 August 2026** (`INFERENCE_CONTRACT.md` §2.0 branch
+   (b), `PC_MODEL_SPEC.md` §4.0b.2): the SEN0568 exposes no continuous ratio at all, so "normalized
+   ADC" was never achievable for H2S, only assumed. It is now a firmware-state sequence — see
+   `synthetic_generator._h2s_state_sequence`. **CH4's part of this step stands, and gained a
+   saturation ceiling on top of it** (item 4.0b.1, 16 Aug): the sensor is the MQ-4, not the
+   originally-named Figaro part, and its ADC value pins at `CH4_SATURATION_CEILING`.
 2. ~~Temp and Hum get realistic variance.~~ **DELETED — superseded by §1.7.** Both channels are out
    of the model, so their degenerate σ no longer matters. Reinstate this item only if §1.9's
    reinstatement test is ever attempted.
@@ -406,8 +413,10 @@ rescued by architecture changes. In dependency order:
    binning to the 5 s tick.
 4. **Realistic class priors.** Safe at >99 %, not 1/7. Balanced sampling may still be used during
    training, but evaluation must be at deployment priors or the numbers are meaningless.
-5. **Class triggers restated in baseline-relative terms** for CH4/H2S per
-   `INFERENCE_CONTRACT.md` §6.1 — `ΔADC/ADC₀`, not % vol or ppm.
+5. **Class triggers restated in baseline-relative terms** for CH4 per `INFERENCE_CONTRACT.md`
+   §6.1 — `ΔADC/ADC₀`, not % vol or ppm. **H2S is out of scope for this item as of 16 August 2026**
+   (branch (b)): there is no `ADC₀` for a categorical channel, and `Toxic_H2S`'s trigger is now the
+   firmware's own state boundary (`baselines.H2S_STATE_TRIGGER`), not a baseline-relative rule.
 
 Re-run E2 after each of steps 1–3 rather than only at the end. The point is to learn *which* shift
 the 24.4 % is attributable to, and a single combined re-run cannot tell you that.

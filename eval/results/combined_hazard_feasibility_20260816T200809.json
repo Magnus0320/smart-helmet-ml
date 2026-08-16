@@ -1,0 +1,109 @@
+{
+  "n_per_class": 8000,
+  "seeds": [
+    1,
+    2,
+    3,
+    4,
+    5
+  ],
+  "rows": [
+    {
+      "shifted": false,
+      "seed": 1,
+      "n_true_combined_hazard": 8000,
+      "n_fired_ge2_rule_recall": 0.948,
+      "n_fired_ge2_rule_precision": 0.9990778553550257,
+      "mean_channels_over_own_threshold_on_true_CH_windows": 2.37425,
+      "frac_true_CH_windows_with_ge2_channels_over_threshold": 0.948
+    },
+    {
+      "shifted": false,
+      "seed": 2,
+      "n_true_combined_hazard": 8000,
+      "n_fired_ge2_rule_recall": 0.953,
+      "n_fired_ge2_rule_precision": 0.9989517819706499,
+      "mean_channels_over_own_threshold_on_true_CH_windows": 2.376375,
+      "frac_true_CH_windows_with_ge2_channels_over_threshold": 0.953
+    },
+    {
+      "shifted": false,
+      "seed": 3,
+      "n_true_combined_hazard": 8000,
+      "n_fired_ge2_rule_recall": 0.953125,
+      "n_fired_ge2_rule_precision": 0.9992137334556415,
+      "mean_channels_over_own_threshold_on_true_CH_windows": 2.37825,
+      "frac_true_CH_windows_with_ge2_channels_over_threshold": 0.953125
+    },
+    {
+      "shifted": false,
+      "seed": 4,
+      "n_true_combined_hazard": 8000,
+      "n_fired_ge2_rule_recall": 0.9505,
+      "n_fired_ge2_rule_precision": 0.9990802785442123,
+      "mean_channels_over_own_threshold_on_true_CH_windows": 2.376875,
+      "frac_true_CH_windows_with_ge2_channels_over_threshold": 0.9505
+    },
+    {
+      "shifted": false,
+      "seed": 5,
+      "n_true_combined_hazard": 8000,
+      "n_fired_ge2_rule_recall": 0.949625,
+      "n_fired_ge2_rule_precision": 0.9986854213224662,
+      "mean_channels_over_own_threshold_on_true_CH_windows": 2.37775,
+      "frac_true_CH_windows_with_ge2_channels_over_threshold": 0.949625
+    },
+    {
+      "shifted": true,
+      "seed": 1,
+      "n_true_combined_hazard": 8000,
+      "n_fired_ge2_rule_recall": 0.67975,
+      "n_fired_ge2_rule_precision": 0.33705218792611874,
+      "mean_channels_over_own_threshold_on_true_CH_windows": 1.906625,
+      "frac_true_CH_windows_with_ge2_channels_over_threshold": 0.67975
+    },
+    {
+      "shifted": true,
+      "seed": 2,
+      "n_true_combined_hazard": 8000,
+      "n_fired_ge2_rule_recall": 0.679375,
+      "n_fired_ge2_rule_precision": 0.3354317101771277,
+      "mean_channels_over_own_threshold_on_true_CH_windows": 1.89375,
+      "frac_true_CH_windows_with_ge2_channels_over_threshold": 0.679375
+    },
+    {
+      "shifted": true,
+      "seed": 3,
+      "n_true_combined_hazard": 8000,
+      "n_fired_ge2_rule_recall": 0.68375,
+      "n_fired_ge2_rule_precision": 0.33663610068311894,
+      "mean_channels_over_own_threshold_on_true_CH_windows": 1.91575,
+      "frac_true_CH_windows_with_ge2_channels_over_threshold": 0.68375
+    },
+    {
+      "shifted": true,
+      "seed": 4,
+      "n_true_combined_hazard": 8000,
+      "n_fired_ge2_rule_recall": 0.679,
+      "n_fired_ge2_rule_precision": 0.3339275834511588,
+      "mean_channels_over_own_threshold_on_true_CH_windows": 1.90125,
+      "frac_true_CH_windows_with_ge2_channels_over_threshold": 0.679
+    },
+    {
+      "shifted": true,
+      "seed": 5,
+      "n_true_combined_hazard": 8000,
+      "n_fired_ge2_rule_recall": 0.67975,
+      "n_fired_ge2_rule_precision": 0.33409104871905143,
+      "mean_channels_over_own_threshold_on_true_CH_windows": 1.89625,
+      "frac_true_CH_windows_with_ge2_channels_over_threshold": 0.67975
+    }
+  ],
+  "summary": {
+    "E1_recall_mean": 0.95085,
+    "E1_precision_mean": 0.9990018141295991,
+    "E2_recall_mean": 0.680325,
+    "E2_precision_mean": 0.3354277261913151
+  },
+  "finding": "gen_combined_hazard layers FULL single-hazard-range excursions (max/min merge of 2-3 complete hazard generators), so by construction every Combined_Hazard training window already has >=2 channels past their OWN individual alarm threshold. The existing threshold-conjunction rule (n_fired >= 2, eval/baselines.py) recovers the label at the recall/precision measured above. As currently defined, Combined_Hazard contains no sub-threshold synergy for a model to learn -- it is fully specified by counting already-existing per-channel alarms. A genuine ML-justified redefinition would need a real sub-threshold synergy mechanism (e.g. CO + hypoxia both impairing oxygen delivery via different pathways before either individually reaches its own danger threshold) with a grounded coupling constant -- none exists in this generator today, and inventing one without a cited source would repeat the exact 'hand-picked constant' mistake already flagged and corrected for the CH4/H2S shift magnitudes (PC_MODEL_SPEC.md Sec4.0a.3) and the O2 gain-drift sigma (this same check, Sec 4.0a.2 style). Until that grounding exists, Combined_Hazard as currently specified does not survive the same test that moved Toxic_H2S/Toxic_CO/CO2_Buildup/Oxygen_Deficiency out of the model's label space."
+}

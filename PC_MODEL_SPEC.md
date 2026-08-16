@@ -36,10 +36,14 @@ From reading the code, not assumption.
 
 ### 1.1 CH4 and H2S can never carry physical units
 
-Both sensors are ADC-only by design — the Figaro NGM2611-E13 and the DFRobot Fermion MEMS H2S
-breakout give an analog voltage, and converting to ppm or % vol requires per-device calibration
-against reference gas that this project will not have. **This is a permanent property of the
-sensor selection, not a calibration backlog.**
+**Corrected 16 August 2026 (`INFERENCE_CONTRACT.md` §2.0) — the parts named below were wrong; the
+conclusion was still right for different reasons per sensor.** CH4 is the **MQ-4**, an uncalibrated
+MOS sensor giving an analog voltage; converting to % vol requires per-device calibration against
+reference gas this project will not have, so it stays ADC-only, same as originally stated. H2S is
+the **DFRobot Fermion SEN0568**, which is stronger than ADC-only — it exposes no continuous signal
+to firmware at all, only a 3-state detector output (§2.0 branch (b)). "This is a permanent property
+of the sensor selection, not a calibration backlog" holds for both, but H2S was never a calibration
+problem to begin with; there is no continuous quantity there to calibrate.
 
 Consequences run wider than the model and are catalogued in `INFERENCE_CONTRACT.md` §6. For this
 document: those two channels are dimensionless normalized ADC, baseline-relative, everywhere.
@@ -466,7 +470,13 @@ class consequences; this section carries the generator and evaluation ones.
 
 #### 4.0b.1 Corrected CH4 sampling — and what `Methane_Risk` now means
 
-`gen_methane_risk` currently draws `end = rng.uniform(1.0, 5.0)` % vol against an MQ-4 that
+**DONE, 16 August 2026.** `gen_methane_risk` and `_mos_sensor_response` implement exactly the
+corrected sampling below. The feasibility check that gated this work (whether O2 corroboration is
+even detectable at the action point) is §4.0c; it came back marginal, which is why the class's
+justification is now framed around graceful degradation under drift rather than in-distribution
+discrimination.
+
+`gen_methane_risk` previously drew `end = rng.uniform(1.0, 5.0)` % vol against an MQ-4 that
 saturates at 1.0. Every window in the class terminates at or beyond the ceiling.
 
 **The safety context reframes this more usefully than "the sensor is inadequate."** Methane's LEL
@@ -499,25 +509,38 @@ a genuine, defensible reason for the coupling to be in the model.
 
 #### 4.0b.2 Corrected H2S sampling
 
+**DONE, 16 August 2026 — branch (b) built.** `gen_toxic_h2s` generates state sequences directly
+(`_h2s_state_sequence` / `_h2s_hazard_candidate` / `_debounce_states`): a random onset tick,
+optional escalation, and a firmware-realistic `H2S_HOLD_TICKS = 2` debounce before either
+transition commits — the mechanism below, implemented rather than left as a choice between branches.
+`eval/baselines.py`'s `THRESHOLDS["H2S"]` (formerly the analytic 0.6670 ADC cutoff) is gone,
+replaced by `H2S_STATE_TRIGGER = 1` (fires on state ≥1). `eval/shift.py` drops H2S from every
+continuous-domain perturbation (gain drift, additive baseline drift, ADC graininess) and adds
+`apply_h2s_state_jitter` in their place — see §4.0a.5's own branch-(b) prediction below, now built
+rather than merely anticipated.
+
 The 10–50 ppm range and the 20 ppm OSHA PEL derivation are both retired. Neither survives a part
 that publishes no calibration curve (`INFERENCE_CONTRACT.md` §2.0, correction 2).
 
-- **Branch (a):** generate a resistance-ratio trajectory directly, with hazard defined by reference
-  to the **firmware's own state boundaries** — the only defensible anchor available. Do not
-  introduce a ppm axis internally "just for generation": it would reintroduce exactly the invented
-  quantity the brief forbids, one layer down where it is harder to notice.
-- **Branch (b):** generate **state sequences** directly — dwell times, transition timing, and the
-  ~2 s hold counter the firmware applies before a state changes. The hold counter is a real
-  temporal feature and should be modelled, not idealised away.
+- ~~Branch (a): generate a resistance-ratio trajectory directly~~ — not built; branch (b) below was
+  built per the 16 August decision.
+- **Branch (b), built:** state sequences — dwell times, transition timing, and the ~2 s hold counter
+  the firmware applies before a state changes. The hold counter is a real temporal feature and is
+  modelled, not idealised away.
 
 #### 4.0b.3 CO2 — the same mistake, softer
 
-`gen_co2_buildup` draws `end = rng.uniform(2000.0, 5000.0)`; the SCD40's specified accuracy range
-is 400–2000 ppm. The whole class sits above it.
+**DONE, 16 August 2026.** `gen_co2_buildup` now draws `end = rng.uniform(1000.0, 2000.0)`, fully
+inside the SCD40's specified accuracy range — brought into spec rather than modelled as
+unspecified-accuracy degradation.
 
-Unlike the MQ-4 the SCD40 keeps responding, so this degrades gracefully. **Deferrable, but it must
-be written up**, and the systematic version of the check is in `INFERENCE_CONTRACT.md` §2.0a: for
-every class, verify the defining excursion lies inside the reporting sensor's usable range.
+`gen_co2_buildup` previously drew `end = rng.uniform(2000.0, 5000.0)`; the SCD40's specified
+accuracy range is 400–2000 ppm. The whole class sat above it.
+
+Unlike the MQ-4 the SCD40 keeps responding, so this degraded gracefully rather than pinning, which
+is why "bring into spec" was a live option here (unlike CH4, where the sensor genuinely cannot
+report past 1.0 %vol) — see `INFERENCE_CONTRACT.md` §2.0a for the systematic version of the check:
+for every class, verify the defining excursion lies inside the reporting sensor's usable range.
 
 #### 4.0b.4 Temp and Hum — reinstate, but only with the coupling, and say what supersedes what
 
@@ -784,6 +807,192 @@ the **principle** — v0.2 must beat the deterministic baseline measured in the 
 under the same shift config, at the same operating point. That is stricter than a frozen number,
 because it cannot be satisfied by a shift-config change that happens to depress the baseline.
 
+### 4.0c Claim reframe — in-distribution discrimination retested and retired, 16 August 2026
+
+The §2.2 class-set revision (16 Aug, prompted by the hardware brief) asked, for each class with a
+single required channel, whether a rule already answers it. Extended past `Toxic_H2S` to the two
+classes with a plausible multi-channel story — `Methane_Risk` (CH4 + O2 corroboration) and
+`Combined_Hazard` (≥2 simultaneous channels) — because keeping either without asking the same
+question would be inconsistent with the reasoning that moved the other four out.
+
+**Both were tested in-distribution (E1) and both failed.**
+
+- **`Methane_Risk`.** The CH4→O2 displacement coupling (0.209 %vol O2 / %vol CH4) against the
+  DFRobot Gravity's real noise (σ=0.15) and resolution (~0.1 %vol) never clears a 3σ bar at the
+  0.5 %vol action-band decision point, on either contract window — PC (120 s): SNR 1.51 at the
+  decision point, doesn't clear 3σ until CH4≈1.0 %vol (the MQ-4's own saturation ceiling); edge
+  (50 s), the safety-authority model: SNR 1.11 at the decision point, doesn't clear 3σ until
+  CH4≈1.38 %vol, **outside the sensor's reportable range entirely**. A second, independent finding
+  from the same check: comparing window O2 against a *fixed* reference (20.9) is unusable at any
+  window length under real drift (SNR 0.01–0.03) — `ShiftConfig.gain_drift` is a ±10–20 %
+  multiplicative draw made once per window, 20–40× the signal, and does not average down with more
+  samples. Any O2 corroboration must be session-relative, never absolute.
+  Evidence: `eval/results/ch4_o2_corroboration_feasibility_20260816T201710.json`,
+  `eval/ch4_o2_corroboration_feasibility.py`.
+- **`Combined_Hazard`.** `eval/baselines.py`'s existing threshold-conjunction rule
+  (`n_fired ≥ 2 → Combined_Hazard`) recovers the true label from `gen_combined_hazard` at
+  **recall 0.951, precision 0.999 under E1**. `gen_combined_hazard` layers 2–3 *full*
+  single-hazard-range excursions via max/min, so every training window already has ≥2 channels
+  past their own individual threshold by construction — there is no sub-threshold synergy in the
+  label definition for a model to learn. The residual ~5 % recall gap is sampling noise (a layered
+  hazard occasionally drawing too mild a magnitude to cross its own threshold), not a pattern.
+  Evidence: `eval/results/combined_hazard_feasibility_20260816T200809.json`,
+  `eval/combined_hazard_feasibility.py`.
+
+**Consequence — retiring one claim, keeping another.**
+
+**Retired:** *v0.2 does not claim ML discriminates what deterministic rules cannot, in-distribution.*
+That was the implicit framing behind keeping any class beyond `Safe` in the model's label space, and
+it is now tested and false for all seven classes as currently generated — the five moved to
+deterministic alarms outright, and the two retained below are not exceptions to this, only the two
+with a different remaining argument (below).
+
+**Retained, and this is now the whole argument for having a model at all:** *v0.2 claims ML degrades
+more gracefully than a fixed threshold under sensor drift (E2)* — §4.0a.4's "principle" above,
+stated bluntly rather than left implicit. `Combined_Hazard`'s own numbers make the case for why this
+is worth testing rather than assumed: the threshold-conjunction rule falls from 0.951/0.999 recall/
+precision under E1 to **0.680/0.335 under E2** — a rule at 0.34 precision is two false alarms per
+true one, a real failure mode on a device worn continuously. Whether a trained model degrades *less*
+than that under the same shift is **untested and is exactly what the E2 gate (§4.0a.4) measures.**
+Training is the test, not this check.
+
+**Label space, final: `{Safe, Methane_Risk, Combined_Hazard}`.** Both retained specifically because
+they are the two places a learned model could plausibly show drift robustness a fixed threshold
+cannot — `Methane_Risk` via a (weak, marginal) multi-channel corroboration signal, `Combined_Hazard`
+because it is inherently multi-channel and so the most exposed to compounding single-channel drift
+under a rigid rule. Neither is carried on an in-distribution justification. The other four classes
+(`Toxic_CO`, `Toxic_H2S`, `Oxygen_Deficiency`, `CO2_Buildup`) are never sampled into the model's
+training or eval sets at all; they are caught exclusively by the threshold layer, which runs
+independently and whose alarm is `max()`'d with the model's per `INFERENCE_CONTRACT.md` §4. The
+7-class alarm vocabulary is unchanged for the dashboard and contract (§2.2).
+
+**`Combined_Hazard` generator limitation, stated rather than patched.** A genuine ML-justified
+version needs a real sub-threshold synergy mechanism — two or more channels each individually below
+their own alarm threshold, whose combination is nonetheless dangerous (a physiologically real
+candidate: CO and hypoxia both impair oxygen delivery via different pathways, so sub-threshold CO
+plus sub-threshold O2 depletion could plausibly compound before either alone reaches its danger
+point) — with a **cited coupling constant**, not a chosen one. No such mechanism exists in the
+generator today, and inventing one now would repeat the exact mistake already corrected twice in
+this document: the CH4/H2S shift magnitudes that had to be pulled out and re-derived
+(§4.0a.3 — "a gate fitted on the evaluation distribution is not a gate") and the O2 gain-drift σ
+this same check exposed as unmeasured. Left as an explicit gap, not built.
+
+**Reporting obligation this creates.** Per-class E1 *and* E2 results, model vs. threshold vs. GBT,
+for `Methane_Risk` and `Combined_Hazard` specifically — the E2 gap per class is the number that
+matters, not aggregate macro-F1, which would hide exactly the result this section exists to surface.
+If the model does not beat the threshold baseline on E2 for either class, that is reported plainly,
+alongside this evidence trail, as a legitimate negative result — not softened, and not the last
+finding to be added after training makes it inconvenient to say.
+
+### 4.0d NOT YET A FINDING — bug report pending attribution, 16 August 2026
+
+**Status downgraded on review, same day.** The table below was initially written up as a measured
+negative result. It is not one yet: the failure mode (Safe predicted on ~0 of 3000 E2 windows,
+remaining mass split ~50/50 between the two hazard classes independent of truth) is degenerate
+output, and two un-separated causes could produce it — frozen BatchNorm statistics breaking under
+E2 covariate shift, **and** an unaddressed train/eval class-prior mismatch (training used balanced
+33.3/33.3/33.3 priors; the E2 eval set realizes 90.8/4.6/4.6). Reporting either mechanism as "a
+learned model degrades less gracefully than fixed thresholds" would claim something this run did
+not test. §4.0e reports the controlled, one-change-at-a-time runs that attribute the gap; this
+section is superseded by it and kept only as the raw number that triggered the re-check.
+
+Trained per `eval/train_and_evaluate_v02.py`: TINY_MODEL_SPEC.md §3's edge CNN (Conv1D×2 → GAP →
+Dense), 3-class output, contract §2.1a's 7-column input, 5 seeds, mean ± std. Explicit scope
+decision, not an oversight: §4.1's channel-dropout augmentation and §3.2's validity injection are
+**not** built in this pass — a different concern (missing-sensor robustness) from the
+drift-robustness question this section measures.
+
+| Class | E1 (NN / thr / GBT) | E2 (NN / thr / GBT) | E2 gap (NN − thr) |
+|---|---|---|---|
+| Safe | 1.000 / 0.967 / 1.000 | **0.060** / 0.637 / 0.664 | **−0.577** |
+| Methane_Risk | 0.997 / 0.595 / 0.999 | **0.096** / 0.319 / 0.321 | **−0.222** |
+| Combined_Hazard | 0.997 / 0.793 / 0.999 | **0.095** / 0.584 / 0.170 | **−0.490** |
+| macro (3 classes) | 0.998 / 0.785 / 0.999 | **0.084** / 0.513 / 0.385 | **−0.429** |
+
+**The model does not beat the threshold baseline on any retained class under E2. It loses to GBT
+on two of three as well.** This is the legitimate negative result flagged as a possible outcome
+above, now measured rather than hypothesised.
+
+**Diagnosed, not left as a bare number** (full detail:
+`eval/results/v02_train_eval_20260816T205557_diagnosis.md`). The E2 collapse is worse than a
+trivial "always predict Safe" rule would score (~0.33 macro-F1 on this ~99%-Safe distribution),
+which is itself the flag that something more specific than "the model generalises poorly" is
+happening — the same standard this document already applied to the HR defect (§4.0). Per-class
+prediction inspection shows the mechanism: under E2, the model predicts `Safe` on essentially none
+of 3000 windows (1 prediction) and splits the rest ~50/50 between `Methane_Risk` and
+`Combined_Hazard` **independent of the true class** — not a wrong decision boundary, a coin flip
+gated off from a third of its own output space.
+
+**Two un-attributed candidate mechanisms, not one diagnosed cause.** The original write-up here
+named frozen BatchNorm statistics (same class of defect as the Temp/Hum finding, §1.5/
+`TINY_MODEL_SPEC.md` §1.7: `SAFE_NOISE` training variance is tight, `ShiftConfig.gain_drift` alone
+is ±10–20% multiplicative, and BN's running mean/var are frozen from E1) as *the* mechanism. That
+was premature — training used balanced class priors (33.3/33.3/33.3) while the E2 eval set is
+90.8/4.6/4.6 Safe, an unaddressed prior mismatch that independently predicts under-prediction of
+`Safe`. Both were live candidates and neither had been isolated. **No conclusion is drawn in this
+section.** §4.0e reports the controlled runs that separate them.
+
+### 4.0e Attributed, 16 August 2026 — one change at a time, per §4.0d's re-check
+
+Four runs, same 5 seeds, same training/eval scaffolding as §4.0d, changing exactly one axis each
+(`eval/train_and_evaluate_v02_diagnostics.py`; no dropout or weight decay added in this pass —
+bundling generic regularization with the two targeted changes below would make attribution
+impossible again):
+
+- **`baseline`** — §4.0d's model, frozen BN, unchanged. Reference point.
+- **`groupnorm`** — only the normalization layer changed, BatchNorm → GroupNormalization.
+  Per-sample normalization has no running statistic to mismatch train vs. test, so this isolates
+  whether frozen BN statistics were the cause.
+- **`bn_recalibrated`** — the *same* trained baseline weights, with BN's running mean/var adapted
+  to the E2 batch via unlabelled forward passes (`training=True`, no gradient step — Conv/Dense
+  weights do not change) before scoring. Not a shippable fix; the gap between this and `baseline`
+  is the measurement of how much of the collapse was BN specifically.
+- **`logit_adjusted`** — the same baseline model, logits corrected at inference by the log
+  train/test prior ratio (Menon et al. logit adjustment), isolating the prior-mismatch
+  contribution alone.
+
+**Results** (E2 macro-F1 over the 3 model classes, mean ± std, 5 seeds — full per-class table and
+per-seed detail: `eval/results/v02_diagnostics_20260816T211306.json`):
+
+| Variant | Safe | Methane_Risk | Combined_Hazard | Macro | Δ vs. `baseline` |
+|---|---|---|---|---|---|
+| `baseline` | 0.213 ± 0.162 | 0.121 ± 0.027 | 0.094 ± 0.008 | **0.1426 ± 0.062** | — |
+| `groupnorm` | 0.088 ± 0.087 | 0.116 ± 0.035 | 0.117 ± 0.012 | 0.1069 ± 0.041 | **−0.036** |
+| `bn_recalibrated` | 0.201 ± 0.142 | 0.118 ± 0.023 | 0.104 ± 0.008 | 0.1410 ± 0.054 | **−0.002** |
+| `logit_adjusted` | 0.258 ± 0.188 | 0.133 ± 0.036 | 0.092 ± 0.008 | 0.1613 ± 0.073 | **+0.019** |
+
+**Neither hypothesized mechanism was the dominant cause.**
+
+- **BN statistics ruled out as primary cause.** `bn_recalibrated` — same trained weights, BN's
+  running mean/var adapted to the actual E2 batch — is statistically indistinguishable from
+  `baseline` (Δ = −0.002, inside noise). If frozen BN statistics were driving the collapse,
+  recalibrating them to the distribution actually being scored on should have recovered most of
+  the gap. It recovered essentially none. `groupnorm` corroborates this from the other direction:
+  a normalization scheme with **no** train/test statistic to mismatch by construction scores no
+  better than `baseline` (Δ = −0.036, itself inside the seed-to-seed noise, and if anything
+  slightly worse). Frozen BatchNorm statistics do not explain this collapse.
+- **Prior mismatch is real but small.** `logit_adjusted` — correcting the training/eval prior
+  mismatch (33.3/33.3/33.3 vs. 90.8/4.6/4.6) via the log prior ratio at inference — gives the only
+  positive, consistent improvement (Δ = +0.019 macro, concentrated in `Safe` F1: 0.213 → 0.258).
+  Real, but small: it closes roughly 5% of the gap to the threshold baseline (0.513), not the bulk
+  of it.
+- **Most of the gap is unexplained by either tested artifact.** Best single intervention
+  (`logit_adjusted`) still leaves macro-F1 at 0.161 against the threshold's 0.513 — a 0.352 gap
+  neither mechanism accounts for. That residual is consistent with genuine lack of robustness in
+  an under-regularized, small-capacity model trained only on tight-variance i.i.d. E1 data meeting
+  substantial E2 shift (gain drift, baseline drift, cadence realism, packet dropout, spikes, H2S
+  state-boundary jitter) — not an implementation bug within what was tested here.
+
+**This is now the honest negative result, attributed rather than assumed.** Per the pre-registered
+rule at the top of this diagnostic: *"If after all three the model still doesn't beat the threshold
+baseline under E2, that IS the honest negative result."* Both candidate implementation artifacts
+were tested and substantially ruled out as the primary cause — the model does not beat the
+threshold baseline on any retained class under E2, and this is now a measurement of the
+architecture's robustness rather than a bug report. **Regularization, dropout and channel-dropout
+augmentation are the next real question, deliberately not built in this pass** so this attribution
+would not be muddied by a third simultaneous change — and are the direction this result points
+effort toward, not the generator or label-space work, both of which are settled by §4.0c.
+
 ### 4.1 The rule that prevents repeating the 100 % problem
 
 > **No accuracy figure computed on a held-out split of the same generator that produced the
@@ -916,7 +1125,7 @@ measurements.
 ### 5.2 What real collection takes
 
 **Tier 0 — firmware for the missing channels. Blocking. ~1–2 weeks (Ruhaab).**
-Drivers for NGM2611-E13 (CH4) and Fermion MEMS H2S; unified pin map; one combined sketch logging
+Drivers for MQ-4 (CH4) and Fermion SEN0568 (H2S); unified pin map; one combined sketch logging
 all seven channels with timestamps to SD and to the backend. Plus the clean-air baseline capture
 for `ADC₀` (`INFERENCE_CONTRACT.md` §6.2). Nothing downstream starts without this.
 

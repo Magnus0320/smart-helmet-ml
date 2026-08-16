@@ -62,18 +62,18 @@ def test_zero_fill_channels_are_exactly_zero():
         assert np.all(out[:, idx] == 0.0)
 
 
-def test_ch4_h2s_never_reinterpreted_in_physical_units():
-    # This module must not introduce ppm/%vol claims for CH4/H2S -- the ADC
-    # sensor-response model is TINY_MODEL_SPEC.md Sec4.2 step 1, not yet done,
-    # so these channels are still in the generator's %vol/ppm units here.
-    # Guard that no rescaling constant silently changes their unit system.
+def test_ch4_never_reinterpreted_in_physical_units():
+    # This test calls gen_methane_risk directly (concentration domain,
+    # pre-sensor-response) and shifts it before _apply_sensor_response ever
+    # runs -- shift_window itself must not silently rescale that domain.
+    # gen_methane_risk (16 Aug range fix) guarantees the true concentration
+    # crosses CH4_ACTION_POINT (0.5 %vol); shift must not reinterpret this as
+    # e.g. a 0-1 normalized ADC range.
     rng = np.random.default_rng(0)
     w = sg.gen_methane_risk(rng)
     out = shift_window(w, rng, ShiftConfig())
     ch4_idx = sg.FEATURES["CH4"]
-    # methane_risk generator targets 1-5% vol; shift should not reinterpret
-    # this as e.g. a 0-1 normalized ADC range.
-    assert out[:, ch4_idx].max() > 0.5
+    assert out[:, ch4_idx].max() > 0.4
 
 
 def test_cadence_realism_reduces_distinct_values_for_scd40_channels():
@@ -131,17 +131,33 @@ def test_generator_is_contract_v2_shape():
     assert sg.FEATURES["Temp"] == 5 and sg.FEATURES["Hum"] == 6
 
 
-def test_model_input_slices_to_five_contract_channels():
+def test_model_input_expands_to_seven_contract_columns():
+    """Rewritten 16 Aug 2026 (INFERENCE_CONTRACT.md Sec2.1a): model_input()
+    is a slice-and-expand, not a plain slice -- H2S's single telemetry
+    column becomes 3 one-hot columns, so the output is 7 wide, not 5, and
+    O2 moves from telemetry index 4 to model-input column 6."""
     X, y, classes = build_dataset(n_total=70, seed=1, shifted=False, realistic_priors=False)
     Xm = sg.model_input(X)
-    assert Xm.shape[-1] == 5 == sg.N_MODEL_FEATURES
-    np.testing.assert_array_equal(Xm, X[..., :5])
+    assert Xm.shape[-1] == 7 == sg.N_MODEL_INPUT_COLUMNS
+    # CO, CO2, CH4 pass through unchanged at columns 0-2
+    np.testing.assert_array_equal(Xm[..., 0], X[..., sg.FEATURES["CO"]])
+    np.testing.assert_array_equal(Xm[..., 1], X[..., sg.FEATURES["CO2"]])
+    np.testing.assert_array_equal(Xm[..., 2], X[..., sg.FEATURES["CH4"]])
+    # O2 moves to column 6
+    np.testing.assert_array_equal(Xm[..., 6], X[..., sg.FEATURES["O2"]])
+    # H2S one-hot columns 3-5 sum to 1 and match the telemetry state
+    onehot_sum = Xm[..., 3:6].sum(axis=-1)
+    np.testing.assert_allclose(onehot_sum, 1.0)
+    h2s_state = X[..., sg.FEATURES["H2S"]]
+    for state in (0, 1, 2):
+        np.testing.assert_array_equal(Xm[..., 3 + state], (h2s_state == state).astype(np.float32))
 
 
 def test_clip_keeps_values_within_physical_ranges():
     X, y, classes = build_dataset(n_total=800, seed=3, shifted=True, realistic_priors=True)
-    # CH4/H2S are post-sensor-response normalized ADC (~[-1,+1]), not the
-    # concentration-domain ranges the other physical channels use.
+    # CH4 is post-sensor-response normalized ADC (~[-1,+1]), not the
+    # concentration-domain range the other physical channels use. H2S is a
+    # firmware state in {0, 1, 2}, checked separately below.
     physical_ranges = {
         "CO": (0.0, 1000.0), "CO2": (380.0, 10000.0), "O2": (0.0, 25.0),
         "Temp": (0.0, 50.0), "Hum": (10.0, 100.0),
@@ -150,10 +166,11 @@ def test_clip_keeps_values_within_physical_ranges():
         idx = sg.FEATURES[name]
         assert X[:, :, idx].min() >= lo - 1e-4
         assert X[:, :, idx].max() <= hi + 1e-4
-    for name in ("CH4", "H2S"):
-        idx = sg.FEATURES[name]
-        assert X[:, :, idx].min() >= -1.0 - 1e-4
-        assert X[:, :, idx].max() <= 1.0 + 1e-4
+    ch4_idx = sg.FEATURES["CH4"]
+    assert X[:, :, ch4_idx].min() >= -1.0 - 1e-4
+    assert X[:, :, ch4_idx].max() <= 1.0 + 1e-4
+    h2s_idx = sg.FEATURES["H2S"]
+    assert set(np.unique(X[:, :, h2s_idx])) <= {0.0, 1.0, 2.0}
 
 
 def test_build_dataset_ch4_h2s_well_separated_by_class():

@@ -128,35 +128,48 @@ ratio that turns out not to be exposed is a rebuild.
 
 ### 2.0a The hazard band sits outside the sensor range — on two channels, not one
 
-**CH4.** The MQ-4 ceiling is 1.0 % vol. `gen_methane_risk` draws `end = rng.uniform(1.0, 5.0)`, so
-**every** `Methane_Risk` window terminates at or above saturation. The class as generated is
-defined entirely in a region the sensor cannot report.
+**RESOLVED 16 August 2026 — both fixed in `synthetic_generator.py`, kept below as the audit trail
+that motivated the fix, not a description of current code.**
 
-**CO2, same pattern, less severe.** `gen_co2_buildup` draws `end = rng.uniform(2000.0, 5000.0)`;
-the SCD40's *specified* accuracy range is 400–2000 ppm. The whole `CO2_Buildup` class sits above
-it. Unlike the MQ-4 the SCD40 keeps responding — accuracy is merely unspecified — so this degrades
-gracefully rather than pinning. It is a documented limitation, not a blocker, but it is the same
-mistake twice.
+**CH4 (was).** The MQ-4 ceiling is 1.0 % vol. `gen_methane_risk` drew `end = rng.uniform(1.0, 5.0)`,
+so **every** `Methane_Risk` window terminated at or above saturation. The class as generated was
+defined entirely in a region the sensor cannot report. **Now:** true concentration drawn over
+~0.05–2.0 % vol, density concentrated 0.2–1.0, rejection-sampled so every window's true
+concentration crosses the 0.5 % vol action point; the ceiling is applied in the sensor model
+(`CH4_SATURATION_CEILING`), not the sampler. `PC_MODEL_SPEC.md` §4.0b.1.
 
-**This warrants one systematic audit pass, not two point fixes:** for every class, check that its
+**CO2, same pattern, less severe (was).** `gen_co2_buildup` drew `end = rng.uniform(2000.0, 5000.0)`;
+the SCD40's *specified* accuracy range is 400–2000 ppm. The whole `CO2_Buildup` class sat above it.
+Unlike the MQ-4 the SCD40 keeps responding — accuracy is merely unspecified — so this degraded
+gracefully rather than pinning. **Now:** `end = rng.uniform(1000.0, 2000.0)`, fully inside the
+specified range. `PC_MODEL_SPEC.md` §4.0b.3.
+
+**This warranted one systematic audit pass, not two point fixes:** for every class, check that its
 defining excursion lies inside the reporting sensor's usable range. CO (50–400 ppm vs 0–500) and
-O2 (16–19 % vs 0–25) both pass; CH4 fails hard and CO2 fails softly.
+O2 (16–19 % vs 0–25) both pass; CH4 failed hard and CO2 failed softly, both corrected above.
 
-### 2.1 Channel order and units — 7 telemetry channels, 5 model inputs
+### 2.1 Channel order and units — 7 telemetry channels, 5 model channels, 7 model input columns
 
-**These are two different lists and conflating them is a bug.** The system *measures and records*
-7 channels. The models *consume* the first 5. Temp and Hum are collected, transmitted, stored and
-displayed exactly as before — they are simply not model inputs.
+**Three different counts and conflating any two of them is a bug.** The system *measures and
+records* 7 channels (by sensor). The models *consume* the first 5 of those (by sensor: CO, CO2,
+CH4, H2S, O2). But the model's actual input **tensor** is 7 columns wide, because H2S — one sensor,
+one validity bit — expands to 3 one-hot columns (§2.0 branch (b), §2.1a). Temp and Hum are
+collected, transmitted, stored and displayed exactly as before — they are simply not model inputs,
+at the sensor level or the column level.
 
 | Idx | Channel | Model input? | Unit | Sensor | Native cadence | Calibrated? |
 |---|---|---|---|---|---|---|
 | 0 | CO | **yes** | ppm | Winsen ZE07-CO (UART, digital) | 1 Hz | Yes — factory |
 | 1 | CO2 | **yes** | ppm | Sensirion SCD40 (I2C) | 0.2 Hz | Yes — factory, ASC |
-| 2 | CH4 | **yes** | **normalized ADC** | Figaro NGM2611-E13 (analog) | ADC-limited | **No — ADC only** |
-| 3 | H2S | **yes** | **normalized ADC** | DFRobot Fermion MEMS (analog) | ADC-limited | **No — ADC only** |
+| 2 | CH4 | **yes** | **normalized ADC** | **MQ-4** (analog) | ADC-limited | **No — ADC only** |
+| 3 | H2S | **yes** | **3 one-hot columns** (§2.0 branch (b)) | **DFRobot Fermion SEN0568** (digital state 0/1/2) | 2 Hz | N/A — firmware-derived state, not a calibratable quantity |
 | 4 | O2 | **yes** | % vol | DFRobot Gravity I2C (0x73) | 1 Hz | Yes — field-calibrated to 20.9 |
 | 5 | Temp | no — see below | °C | SCD40 | 0.2 Hz | Yes |
 | 6 | Hum | no — see below | % RH | SCD40 | 0.2 Hz | Yes |
+
+**H2S occupies 3 columns, not 1** (branch (b), §2.0): the "7 telemetry channels" count is by
+*sensor*, not by model-input column. The model's actual input width is **7**: CO, CO2, CH4, O2 (4
+scalar channels) plus the H2S one-hot triple — not 5. Full column-by-column layout in §2.1a.
 
 **Temp and Hum were removed from model inputs on 11 August 2026** after the ablation in
 `TINY_MODEL_SPEC.md` §1.7 measured them as *actively harmful*: neutralising both improved E2
@@ -176,11 +189,63 @@ system is an **environmental** hazard classifier and carries no physiological se
 > or database mapping written against v1.0 indices will now read the *wrong channel* rather than
 > failing loudly. This is the highest-risk part of the migration. See §8.
 
-**CH4 and H2S remain permanently ADC-only by sensor design.** Not a calibration backlog; those
-channels will never carry physical units in this system. See §6.
+**CH4 remains permanently ADC-only by sensor design.** Not a calibration backlog; the channel will
+never carry physical units in this system. See §6.
+
+**H2S is permanently categorical by sensor design (branch (b), §2.0), not ADC-only.** Correction:
+prior drafts of this contract described H2S as "ADC-only," implying a continuous quantity in an
+uncalibrated unit — the same treatment as CH4. That is wrong. The SEN0568 exposes no continuous
+signal to firmware at all; it *is* a 3-state detector. There is no ADC value for the ML side to be
+"only" limited to. Treat CH4 and H2S as two different failure modes of "no physical units," not one:
+CH4 is a continuous quantity in an uncalibrated domain; H2S is not a continuous quantity in any
+domain.
 
 Channels 2 and 3 currently have **no acquisition firmware**. Sensors are purchased; drivers do
-not exist. Until they do, those channels are permanently invalid per §2.3.
+not exist. Until they do, CH4 and all three H2S one-hot columns are permanently invalid per §2.3 —
+one validity bit still covers all three H2S columns, since validity is per-*sensor*, not per-column.
+
+### 2.1a Model input tensor — explicit column contract, normative
+
+**This is the list a window-builder or training script must reproduce exactly. A silent reorder
+here produces a model that runs without error and predicts nonsense** — the failure is silent
+because every column is still a valid float in a plausible range; there is no shape mismatch to
+catch it. This is the same class of defect as the v1.0→v2.0 Temp/Hum re-index (§2.1), and it is
+easier to make here because the column *count* also changes, not just the meaning of an index.
+
+The **7 telemetry channels** (§2.1, by sensor) and the **model input tensor** (by column) are no
+longer the same width, because H2S expands from 1 telemetry channel to 3 model-input columns.
+`model_input()` is therefore not a slice — it is a slice **and** a one-hot expansion, and every
+consumer must go through it rather than hand-indexing.
+
+| Col | Name | Source (§2.1 idx) | Encoding | Range |
+|---|---|---|---|---|
+| 0 | CO | 0 | ppm, scalar | 0–1000 |
+| 1 | CO2 | 1 | ppm, scalar | 380–2000 (§2.0a) |
+| 2 | CH4 | 2 | normalized ADC, scalar | ≈[−1, +1] |
+| 3 | H2S_state_0 | 3 | one-hot: firmware state == 0 (baseline) | {0.0, 1.0} |
+| 4 | H2S_state_1 | 3 | one-hot: firmware state == 1 (warning) | {0.0, 1.0} |
+| 5 | H2S_state_2 | 3 | one-hot: firmware state == 2 (danger) | {0.0, 1.0} |
+| 6 | O2 | 4 | % vol, scalar | 0–25 |
+
+Temp (§2.1 idx 5) and Hum (idx 6) are not present at any column — excluded per §1.7, not
+reordered into it.
+
+**Validity behaviour for the H2S triple.** When the H2S sensor is invalid (no driver, or an
+integrity-check failure per §2.3), all three one-hot columns are zero — never a false claim of
+state 0. This is the same "the bit carries the information, the zero is a placeholder the network
+learns to ignore because the bit tells it to" pattern already used for channel-dropout
+augmentation (`TINY_MODEL_SPEC.md` §4.1), applied to a categorical column instead of a scalar one.
+A row that is all-zero across columns 3–5 is not a value, it is an absence, exactly like a
+zero-filled scalar would be wrong for CH4 — the difference is that here "all zero" is
+unambiguous, whereas a zero-filled scalar is indistinguishable from a genuine reading of zero.
+Never encode "invalid" as one of the three real states.
+
+**§2.4 structural masking is unaffected in form, changed in what it reads.** `Toxic_H2S`'s required
+channel is still "H2S valid," checked the same way (bit 3 of the §2.3 mask); what changed is that
+H2S validity no longer gates a *regression-style* feature range, it gates whether the one-hot
+triple is meaningful at all. `Toxic_H2S` itself is a deterministic alarm, not a model class
+(§2.2 note, §4.0c of `PC_MODEL_SPEC.md`), so §2.4 masking for it lives in firmware/dashboard logic,
+not in the model's softmax.
 
 ### 2.2 Class order and channel dependencies — 7 classes
 
@@ -194,31 +259,48 @@ not exist. Until they do, those channels are permanently invalid per §2.3.
 | 5 | CO2_Buildup | CO2 | — |
 | 6 | Combined_Hazard | ≥2 valid hazard channels | — |
 
-> **Class-set revision, 16 August 2026 — pending the §2.0 branch.** The brief warns: *"Be careful
-> about classes that a single thresholded channel already answers… an ML model adds risk without
-> adding capability."*
+> **Class-set revision, SETTLED 16 August 2026.** Branch (b) is decided (§2.0): H2S is 3 one-hot
+> columns. `Toxic_H2S ≡ (h2s_state ≥ 1)`, a one-line rule, so it is a **deterministic alarm**, not
+> an ML class — §4 already provides for this.
 >
-> Under branch (b), `Toxic_H2S` becomes exactly that. If H2S is a 3-state one-hot column, then
-> `Toxic_H2S ≡ (h2s_state ≥ 1)` — a one-line rule. **It should stop being an ML class and become a
-> deterministic alarm**, which §4 already provides for. The same applies to `Methane_Risk` if CH4
-> also goes categorical.
+> The brief's test — *"classes that a single thresholded channel already answers… an ML model adds
+> risk without adding capability"* — was then applied to the three remaining single-required-channel
+> classes for consistency, not just H2S: `Toxic_CO`, `Oxygen_Deficiency`, `CO2_Buildup`. None of
+> their sensors (ZE07-CO, DFRobot O2, SCD40) has a documented cross-sensitivity problem the way the
+> MQ-4 does, so none has a second channel to corroborate against — each is `channel > cutoff`,
+> already the threshold baseline's own rule. **All three are deterministic alarms too**, not
+> because branch (b) forced it, but because the same reasoning that moved H2S applies to them
+> unchanged.
 >
-> **Under branch (a), `Methane_Risk` survives as an ML class but must be redefined.** Not "CH4 above
-> a threshold" — a rule does that. The MQ-4 is cross-sensitive to LPG, alcohol, smoke and CO, all
-> present around diesel equipment. A genuine methane release shows a CH4 rise **with** a
-> corroborating O2 drop (0.209 % vol O2 per 1 % vol CH4, per the brief); a cross-sensitivity false
-> positive shows the rise **without** it. **Discriminating those two is a real task no single-channel
-> threshold can do**, and it is precisely the kind of case the brief says ML should earn its place
-> on. Redefine the class around that discrimination.
+> `Methane_Risk` and `Combined_Hazard` were tested the same way rather than assumed exempt — both
+> were checked **in-distribution (E1)** against a rule (`PC_MODEL_SPEC.md` §4.0c) and **both
+> failed**: the CH4↔O2 corroboration (0.209 % vol O2 per 1 % vol CH4) never clears 3σ at the
+> 0.5 % vol decision point on either contract window, and `Combined_Hazard`'s existing
+> threshold-conjunction rule already recovers the true label at recall 0.951 / precision 0.999
+> under E1, because `gen_combined_hazard` layers full single-hazard excursions with no
+> sub-threshold synergy to learn. **v0.2 does not claim in-distribution discrimination for any of
+> the seven classes as currently generated** — full evidence and the two feasibility scripts in
+> `PC_MODEL_SPEC.md` §4.0c.
+>
+> **Model's label space, final: `{Safe, Methane_Risk, Combined_Hazard}`.** Both are retained on a
+> different argument than in-distribution discrimination: they are the two places a model could
+> plausibly degrade *more gracefully than a fixed threshold under sensor drift (E2)* —
+> `Combined_Hazard`'s own conjunction rule falls from 0.951/0.999 recall/precision at E1 to
+> 0.680/0.335 at E2, a real failure mode worth testing whether ML improves on. That E2 comparison
+> is the actual gate (`PC_MODEL_SPEC.md` §4.0a.4's principle) and is what training measures, not
+> this section.
 >
 > The separation to hold onto: the **alarm vocabulary** stays as the 7 classes below — it is what
 > the dashboard renders, what the contract encodes and what severities map to. The **model's label
-> space** shrinks to the classes where ML adds something a rule cannot. Both models use the same
-> reduced space, so §2.2 label-space parity is preserved.
+> space** is now 3 classes, sampled from only `Safe`, `Methane_Risk` and `Combined_Hazard`'s
+> generators; the other four classes' windows are never part of the model's training or eval data
+> and are caught exclusively by the threshold layer, `max()`'d with the model's output per §4. Both
+> models (edge, PC) share this reduced space, so §2.2 label-space parity is preserved.
 >
-> Reporting consequence: **report per-class where the model beats the threshold baseline**, not
-> only aggregate macro-F1. If it wins only on `Combined_Hazard` and on methane-vs-cross-sensitivity,
-> that is an honest and still-publishable finding — and aggregate macro-F1 would have hidden it.
+> Reporting consequence: **report per-class E1 and E2, model vs. threshold vs. GBT**, for
+> `Methane_Risk` and `Combined_Hazard` specifically — the E2 gap per class is what matters, not
+> aggregate macro-F1, which would hide exactly this result. If the model does not beat the
+> threshold baseline on E2, report that plainly as a legitimate negative result.
 
 **`Health_Emergency` is removed (v2.0).** It was defined solely off HR thresholds (>120 or <50
 bpm). With no physiological channel, no remaining input measures the wearer's state.

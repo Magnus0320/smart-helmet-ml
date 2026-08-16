@@ -49,6 +49,13 @@ SAFE_BASELINE = sg.SAFE_BASELINE
 CLASS_LABELS = sg.CLASS_LABELS
 GENERATORS = sg.GENERATORS
 
+# H2S is categorical (firmware state 0/1/2, INFERENCE_CONTRACT.md Sec2.0
+# branch (b)) -- every perturbation below that treats a channel as a
+# continuous quantity (gain drift, additive baseline drift, warm-up
+# transient, ADC graininess, generic spike selection) must skip it. H2S gets
+# its own perturbation, apply_h2s_state_jitter, instead.
+_CONTINUOUS_CHANNELS = [name for name in FEATURES if name != "H2S"]
+
 
 @dataclass
 class ShiftConfig:
@@ -59,32 +66,48 @@ class ShiftConfig:
     gain_drift_range: tuple = (0.10, 0.20)  # +/- fraction, per PC_MODEL_SPEC Sec4.2
 
     # 2. Slow additive baseline drift -- electrochemical/MOS zero-point drift.
-    # CH4/H2S sigmas are in normalized-ADC units (~[-1,+1] full range) since
-    # step 1 (12 Aug): ~0.15 is a meaningful ~15% of full-scale zero-point
-    # drift, the ADC-domain analogue of the old %vol/ppm magnitudes.
+    # CH4 sigma is in normalized-ADC units (~[-1,+1] full range) since step 1
+    # (12 Aug): 0.15 is a meaningful ~15% of full-scale zero-point drift.
+    # No H2S entry -- categorical, see apply_h2s_state_jitter instead.
     baseline_drift: bool = True
     baseline_drift_sigma: dict = field(default_factory=lambda: {
-        "CO": 1.5, "CO2": 40.0, "CH4": 0.15, "H2S": 0.15,
+        "CO": 1.5, "CO2": 40.0, "CH4": 0.15,
         "O2": 0.2, "Temp": 0.8, "Hum": 4.0,
     })
 
     # 3. Warm-up transients -- a fraction of windows represent power-on warm-up.
-    # CH4/H2S rescaled to normalized-ADC units, same reasoning as above -- the
-    # old H2S=1.5 would now saturate the +-1 bound on every warmup window and
-    # destroy the transient's gradation.
+    # CH4 rescaled to normalized-ADC units, same reasoning as above. No H2S
+    # entry, same reason as baseline_drift_sigma.
     warmup_transient: bool = True
     warmup_fraction: float = 0.15
     warmup_magnitude: dict = field(default_factory=lambda: {
-        "CO": 8.0, "H2S": 0.3, "CH4": 0.3, "O2": 0.3,
+        "CO": 8.0, "CH4": 0.3, "O2": 0.3,
     })
 
     # 4. Cross-sensitivity between channels (documented sensor behaviour).
     # Both effects are physically properties of the sensor element, so they
     # are applied post-sensor-response (see build_dataset) -- this is now the
     # *more* physically correct placement, not merely a rescale.
+    # co_h2s_cross_coeff is re-parameterised (16 Aug) for H2S-as-state: it now
+    # multiplies the state value (0/1/2) directly rather than a normalized-ADC
+    # ratio -- same coefficient, same order-of-magnitude apparent-CO effect at
+    # state 2 as the old coefficient gave at ADC~+1 (both represent "H2S
+    # reading near its own top of range").
     cross_sensitivity: bool = True
-    co_h2s_cross_coeff: float = 15.0      # ppm apparent CO per unit of H2S normalized-ADC
+    co_h2s_cross_coeff: float = 15.0      # ppm apparent CO per unit of H2S state (0/1/2)
     ch4_humidity_cross_coeff: float = 0.005  # additive normalized-ADC shift per %RH deviation
+
+    # 4a. H2S state-boundary jitter -- the branch-(b) replacement for an ADC0
+    # error model (PC_MODEL_SPEC.md Sec4.0a.5: "ADC0 error becomes
+    # state-boundary jitter -- perturb transition thresholds and hold-counter
+    # timing instead. Much smaller model"). Implemented directly on the
+    # reported (debounced) state sequence -- shift.py perturbs already
+    # generated windows and has no access to the internal candidate trace --
+    # by shifting one randomly-chosen state transition's tick by +/-1, the
+    # observable effect of a firmware threshold/hold-counter that fires
+    # slightly earlier or later than the idealised training-time model.
+    h2s_boundary_jitter: bool = True
+    h2s_boundary_jitter_prob: float = 0.3   # probability, given >=1 transition exists
 
     # 5. Realistic cadence -- SCD40 (CO2/Temp/Hum) is 0.2 Hz, not 1 Hz.
     cadence_realism: bool = True
@@ -100,39 +123,45 @@ class ShiftConfig:
     spike_prob_per_window: float = 0.08
     spike_magnitude_sigma_mult: float = 8.0
 
-    # 8. Coarser-than-training ADC resolution on CH4/H2S. Before step 1 (12
-    #    Aug) this modelled quantization the training distribution never saw;
-    #    now that synthetic_generator._mos_sensor_response bakes in real
-    #    12-bit ADC quantization (step size ~0.0005 in normalized units --
+    # 8. Coarser-than-training ADC resolution on CH4. Before step 1 (12 Aug)
+    #    this modelled quantization the training distribution never saw; now
+    #    that synthetic_generator._mos_sensor_response bakes in real 12-bit
+    #    ADC quantization (step size ~0.0005 in normalized units --
     #    effectively continuous), that justification is gone. Repurposed to
     #    model a *coarser* field resolution than the 12-bit training
     #    assumption -- e.g. an 8-bit ADC mode or a lossy telemetry rounding
-    #    step -- which remains a real, unseen-at-training-time shift.
+    #    step -- which remains a real, unseen-at-training-time shift. No H2S
+    #    entry -- categorical, not an ADC value to round.
     adc_graininess: bool = True
     ch4_step: float = 0.008   # ~8-bit-equivalent resolution over the ~2.0-wide normalized range
-    h2s_step: float = 0.008
 
     # 9. Realistic class priors for dataset assembly (Safe >> hazards).
     realistic_priors: bool = True
     safe_prior: float = 0.99
 
-    # 10. Today's actual hardware reality: CH4 and H2S have no driver and get
-    #     zero-filled. (HR is no longer a channel at all as of contract v2.0 --
-    #     not "absent," gone -- so it cannot appear here; this scenario is now
-    #     scoped to CH4/H2S only, which is the mechanism QUANT_BUGS_NOTE.md
-    #     Defect 2 warns still applies to them.) Off by default -- run as an
-    #     explicit, separately-reported condition, not blended into the
+    # 10. Today's actual hardware reality: CH4 and H2S have no driver.
+    #     (HR is no longer a channel at all as of contract v2.0 -- not
+    #     "absent," gone -- so it cannot appear here.) Off by default -- run
+    #     as an explicit, separately-reported condition, not blended into the
     #     general E2 shift, so its effect is legible on its own rather than
-    #     averaged away.
+    #     averaged away. STILL SEMANTICALLY WRONG FOR H2S post-16-Aug: 0.0 is
+    #     now a real, valid H2S state (baseline), not a sentinel -- zero-fill
+    #     for H2S conflates "invalid" with "reads clean." This whole scenario
+    #     is already documented as prohibited pending the E2_hw_today /
+    #     E2_hw_deployed split (PC_MODEL_SPEC.md Sec4.0a.1); not fixed here,
+    #     left off by default and flagged for whoever does that larger,
+    #     separately-scoped replacement.
     zero_fill_missing_channels: bool = False
     zero_fill_channels: tuple = ("CH4", "H2S")
 
 
-# SAFE_NOISE is concentration-domain (%vol/ppm) for CH4/H2S -- wrong scale for
-# sizing a spike on the post-sensor-response, normalized-ADC value those
-# channels actually carry by the time spikes are applied (see build_dataset).
-# This is a separate, ADC-domain reference used only for spike sizing.
-_ADC_DOMAIN_SPIKE_SIGMA = {"CH4": 0.08, "H2S": 0.08}
+# SAFE_NOISE is concentration-domain (%vol) for CH4 -- wrong scale for sizing
+# a spike on the post-sensor-response, normalized-ADC value the channel
+# actually carries by the time spikes are applied (see build_dataset). This
+# is a separate, ADC-domain reference used only for spike sizing. No H2S
+# entry -- categorical, never spiked here (apply_spike_artifacts only picks
+# from _CONTINUOUS_CHANNELS; H2S gets apply_h2s_state_jitter instead).
+_ADC_DOMAIN_SPIKE_SIGMA = {"CH4": 0.08}
 
 
 def _channel_sigma(name: str) -> float:
@@ -143,7 +172,8 @@ def _channel_sigma(name: str) -> float:
 
 def apply_gain_drift(w, rng, cfg: ShiftConfig):
     lo, hi = cfg.gain_drift_range
-    for name, idx in FEATURES.items():
+    for name in _CONTINUOUS_CHANNELS:
+        idx = FEATURES[name]
         mag = rng.uniform(lo, hi)
         sign = rng.choice([-1.0, 1.0])
         w[:, idx] *= (1.0 + sign * mag)
@@ -152,7 +182,8 @@ def apply_gain_drift(w, rng, cfg: ShiftConfig):
 
 def apply_baseline_drift(w, rng, cfg: ShiftConfig):
     t = np.linspace(0.0, 1.0, WINDOW_SIZE)
-    for name, idx in FEATURES.items():
+    for name in _CONTINUOUS_CHANNELS:
+        idx = FEATURES[name]
         sigma = cfg.baseline_drift_sigma[name]
         offset = rng.normal(0.0, sigma)
         trend = rng.normal(0.0, sigma / 5.0)
@@ -171,16 +202,40 @@ def apply_warmup_transient(w, rng, cfg: ShiftConfig):
 
 
 def apply_cross_sensitivity(w, rng, cfg: ShiftConfig):
-    """CO stays in ppm (no sensor-response model); H2S/CH4 are normalized ADC.
-    Both cross-sensitivity terms are additive rather than multiplicative on
-    the ADC-domain side -- CH4 sits near-zero at baseline in this domain, so
-    a multiplicative term would be almost inert there (0.1 * 1.2 ~= 0.1) and
-    only bite at hazard-level values, which is not the effect being modelled."""
+    """CO stays in ppm (no sensor-response model); CH4 is normalized ADC;
+    H2S is a firmware state in {0, 1, 2} (16 Aug re-parameterisation, see
+    ShiftConfig.co_h2s_cross_coeff). Both cross-sensitivity terms are
+    additive rather than multiplicative on the ADC-domain side -- CH4 sits
+    near-zero at baseline in this domain, so a multiplicative term would be
+    almost inert there (0.1 * 1.2 ~= 0.1) and only bite at hazard-level
+    values, which is not the effect being modelled."""
     co_idx, h2s_idx = FEATURES["CO"], FEATURES["H2S"]
     ch4_idx, hum_idx = FEATURES["CH4"], FEATURES["Hum"]
     w[:, co_idx] += cfg.co_h2s_cross_coeff * w[:, h2s_idx]
     hum_dev = w[:, hum_idx] - SAFE_BASELINE["Hum"]
     w[:, ch4_idx] += cfg.ch4_humidity_cross_coeff * hum_dev
+    return w
+
+
+def apply_h2s_state_jitter(w, rng, cfg: ShiftConfig):
+    """State-boundary jitter for H2S -- see ShiftConfig.h2s_boundary_jitter
+    docstring for the physical justification (PC_MODEL_SPEC.md Sec4.0a.5).
+    Picks at most one state transition in the window and shifts its tick by
+    +/-1, clamped inside the window. A no-op on a window with no transition
+    (e.g. most Safe windows)."""
+    h2s_idx = FEATURES["H2S"]
+    states = w[:, h2s_idx].astype(np.int64).copy()
+    transitions = np.flatnonzero(np.diff(states) != 0) + 1
+    if len(transitions) == 0 or rng.random() >= cfg.h2s_boundary_jitter_prob:
+        return w
+    t = int(rng.choice(transitions))
+    shift = int(rng.choice([-1, 1]))
+    new_t = min(max(t + shift, 1), WINDOW_SIZE - 1)
+    if new_t < t:
+        states[new_t:t] = states[t]
+    elif new_t > t:
+        states[t:new_t] = states[t - 1]
+    w[:, h2s_idx] = states.astype(np.float32)
     return w
 
 
@@ -211,8 +266,13 @@ def apply_packet_dropout(w, rng, cfg: ShiftConfig):
 
 
 def apply_spike_artifacts(w, rng, cfg: ShiftConfig):
+    """Single-timestep sensor glitch / EMI. Picks from _CONTINUOUS_CHANNELS
+    only -- H2S is categorical, and a single-tick candidate glitch there is
+    already what _H2S_FLICKER_PROB models inside the generator itself (seen
+    identically at E1 and E2), not a shift-only perturbation; the E2-only
+    H2S perturbation is apply_h2s_state_jitter."""
     if rng.uniform() < cfg.spike_prob_per_window:
-        name = rng.choice(list(FEATURES.keys()))
+        name = rng.choice(_CONTINUOUS_CHANNELS)
         idx = FEATURES[name]
         step = int(rng.integers(0, WINDOW_SIZE))
         sign = rng.choice([-1.0, 1.0])
@@ -221,9 +281,10 @@ def apply_spike_artifacts(w, rng, cfg: ShiftConfig):
 
 
 def apply_adc_graininess(w, rng, cfg: ShiftConfig):
-    ch4_idx, h2s_idx = FEATURES["CH4"], FEATURES["H2S"]
+    """Coarser-than-training ADC resolution on CH4 only -- H2S is categorical,
+    there is no ADC value to round (see ShiftConfig.adc_graininess)."""
+    ch4_idx = FEATURES["CH4"]
     w[:, ch4_idx] = np.round(w[:, ch4_idx] / cfg.ch4_step) * cfg.ch4_step
-    w[:, h2s_idx] = np.round(w[:, h2s_idx] / cfg.h2s_step) * cfg.h2s_step
     return w
 
 
@@ -244,6 +305,7 @@ SHIFT_PIPELINE = [
     ("packet_dropout", apply_packet_dropout),
     ("spike_artifacts", apply_spike_artifacts),
     ("adc_graininess", apply_adc_graininess),
+    ("h2s_boundary_jitter", apply_h2s_state_jitter),
 ]
 
 
