@@ -1,0 +1,118 @@
+{
+  "base_constants_at_k1": {
+    "baseline_drift_CH4": 0.15,
+    "baseline_drift_H2S": 0.15,
+    "warmup_CH4": 0.3,
+    "warmup_H2S": 0.3,
+    "co_h2s_cross_coeff": 15.0,
+    "ch4_humidity_cross_coeff": 0.005,
+    "adc_domain_spike_sigma": 0.08
+  },
+  "scale_factors": [
+    0.0,
+    0.1,
+    0.25,
+    0.5,
+    1.0,
+    2.0,
+    4.0,
+    8.0
+  ],
+  "seeds": [
+    11,
+    22,
+    33,
+    44,
+    55
+  ],
+  "rows": [
+    {
+      "k": 0.0,
+      "E2_threshold_mean": 0.47849999594892384,
+      "E2_threshold_std": 0.012318032139354883,
+      "E2_gbt_mean": 0.41458459918318386,
+      "E2_gbt_std": 0.015144864342354824,
+      "E2hw_threshold_mean": 0.2756653383441698,
+      "E2hw_threshold_std": 0.007586117215894725,
+      "E2hw_gbt_mean": 0.08535658338156218,
+      "E2hw_gbt_std": 0.001216621958223665
+    },
+    {
+      "k": 0.1,
+      "E2_threshold_mean": 0.47849999594892384,
+      "E2_threshold_std": 0.012318032139354883,
+      "E2_gbt_mean": 0.4039054316584905,
+      "E2_gbt_std": 0.017982083716920373,
+      "E2hw_threshold_mean": 0.2756653383441698,
+      "E2hw_threshold_std": 0.007586117215894725,
+      "E2hw_gbt_mean": 0.08655764864278685,
+      "E2hw_gbt_std": 0.0011873489225124225
+    },
+    {
+      "k": 0.25,
+      "E2_threshold_mean": 0.4784239344356408,
+      "E2_threshold_std": 0.012328482323847678,
+      "E2_gbt_mean": 0.3301523023910497,
+      "E2_gbt_std": 0.010704060902646393,
+      "E2hw_threshold_mean": 0.2756653383441698,
+      "E2hw_threshold_std": 0.007586117215894725,
+      "E2hw_gbt_mean": 0.08742950194338654,
+      "E2hw_gbt_std": 0.0009211200674758291
+    },
+    {
+      "k": 0.5,
+      "E2_threshold_mean": 0.4684648639610124,
+      "E2_threshold_std": 0.011364775810701942,
+      "E2_gbt_mean": 0.19802650707146546,
+      "E2_gbt_std": 0.003903134929466201,
+      "E2hw_threshold_mean": 0.2756653383441698,
+      "E2hw_threshold_std": 0.007586117215894725,
+      "E2hw_gbt_mean": 0.08768295497732727,
+      "E2hw_gbt_std": 0.0009884778663174863
+    },
+    {
+      "k": 1.0,
+      "E2_threshold_mean": 0.34215303830288,
+      "E2_threshold_std": 0.010244748719528554,
+      "E2_gbt_mean": 0.1340970032001353,
+      "E2_gbt_std": 0.003209653376070539,
+      "E2hw_threshold_mean": 0.2756653383441698,
+      "E2hw_threshold_std": 0.007586117215894725,
+      "E2hw_gbt_mean": 0.08259226277671969,
+      "E2hw_gbt_std": 0.0017126360887179896
+    },
+    {
+      "k": 2.0,
+      "E2_threshold_mean": 0.21206259812846073,
+      "E2_threshold_std": 0.004034323636922859,
+      "E2_gbt_mean": 0.10618686479567555,
+      "E2_gbt_std": 0.003964216165178979,
+      "E2hw_threshold_mean": 0.25924687011779374,
+      "E2hw_threshold_std": 0.00688590031986613,
+      "E2hw_gbt_mean": 0.07747862650430751,
+      "E2hw_gbt_std": 0.002529879744650533
+    },
+    {
+      "k": 4.0,
+      "E2_threshold_mean": 0.1365226015065747,
+      "E2_threshold_std": 0.0046741834978567,
+      "E2_gbt_mean": 0.08801226897793671,
+      "E2_gbt_std": 0.002776358752770526,
+      "E2hw_threshold_mean": 0.14466626113027123,
+      "E2hw_threshold_std": 0.003891292449197873,
+      "E2hw_gbt_mean": 0.07494408767803959,
+      "E2hw_gbt_std": 0.0027474156820741055
+    },
+    {
+      "k": 8.0,
+      "E2_threshold_mean": 0.08388348503229323,
+      "E2_threshold_std": 0.0061741466698304335,
+      "E2_gbt_mean": 0.07480878445084246,
+      "E2_gbt_std": 0.002237747513274682,
+      "E2hw_threshold_mean": 0.1079149836788175,
+      "E2hw_threshold_std": 0.004738699107725801,
+      "E2hw_gbt_mean": 0.07173968832082078,
+      "E2hw_gbt_std": 0.002016060540263555
+    }
+  ]
+}
