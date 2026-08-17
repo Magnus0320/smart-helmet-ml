@@ -30,20 +30,40 @@ reviewers plus a `schema_version` bump.
 
 ## 1. The governing principle
 
-> **The on-helmet model is the safety authority at all times. The PC model is an enrichment layer
-> that adds imputation, longer-horizon context and uncertainty. It never holds exclusive
-> responsibility for raising or clearing an alarm.**
+**Revised 16 August 2026 on the project mentor's direction.** This section previously designated the
+on-helmet model the safety authority at all times and the PC model an enrichment layer. That is
+inverted below. `MODEL_ARCHITECTURE.md` §1 is the authoritative statement of the topology and this
+section now matches it.
 
-*Engineering:* a protective function that depends on a WiFi link inside a mine is not a
-protective function.
+> **The PC model is primary and runs whenever the helmet has a network link. The on-helmet model is
+> an offline-only fallback: it takes over inference when the link is lost, and hands back when it
+> returns. The deterministic threshold layer runs continuously on-device, independently of both.**
 
-*Defensibility:* if the PC model is described as primary, the first viva question is what protects
-the miner when the link drops. Under this framing the answer is "nothing changes — alarms are
-always local."
+*Rationale:* the dashboard host has unconstrained compute. It can run a materially larger model,
+hold longer context, and be retrained or corrected without reflashing firmware. The higher-quality
+inference should therefore be the one that runs whenever it can. The on-helmet model exists so that
+classification does not stop when the link does.
 
-Corollary, stated because it is easy to get backwards: **the edge model requires more validation
-than the PC model, not less.** The component that runs when everything else has failed is the one
-that must be most trustworthy. "It's only the fallback" is not available as an argument.
+**What protects the miner when the link drops — answered structurally, not by model ranking.** This
+question does not depend on which model is designated primary, because **the protective function is
+not carried by either of them alone**:
+
+1. The **deterministic threshold layer runs on-device, continuously, in every link state.** It is
+   not a benchmark and not a fallback — per §4, displayed severity is
+   `max(threshold, edge, pc)`, so the threshold layer's alarm is always live. Four of the seven
+   alarm classes (`Toxic_CO`, `Toxic_H2S`, `Oxygen_Deficiency`, `CO2_Buildup`) are detected by it
+   exclusively and are not in either model's label space at all (§2.2).
+2. The **on-helmet model continues inferring** across the transition, on its normal tick.
+3. **Alarms latch and severity never decreases across a transition** (§5.4).
+
+So link loss degrades *telemetry and inference quality*, never *alarm coverage*. That is a stronger
+answer than the previous framing gave, because it does not rest on a claim about which network
+model is better.
+
+**Corollary that survives the inversion unchanged.** The on-helmet model still runs in the
+condition where nothing else is available, so *"it's only the fallback"* remains unavailable as a
+reason to validate it less. Its arena, latency and quantisation behaviour must be measured on
+hardware regardless of its demotion — see `TINY_MODEL_SPEC.md` §5.
 
 ---
 
@@ -526,8 +546,13 @@ Backend detection drives *display state only* and must never influence helmet be
 
 ### 5.2 While offline
 
-- Edge model keeps inferring on its normal tick. Behaviour unchanged. **Offline is a degraded
-  telemetry mode, never a degraded safety mode.**
+- Edge model keeps inferring on its normal tick, in every link state — it does not start only on
+  disconnect. What changes offline is which model's output is *displayed*, not whether the on-helmet
+  model is running.
+- **Offline degrades inference quality and telemetry, never alarm coverage.** The primary (PC) model
+  becomes unavailable, so classification falls back to the smaller on-device model; but the
+  deterministic threshold layer is unaffected, alarms latch, and severity cannot decrease across the
+  transition (§5.4). Per §1, alarm coverage does not depend on which model is primary.
 - Each window's features + inference record append to a PSRAM ring buffer. The ESP32-S3-N16R8 has
   8 MB PSRAM; at ~110 B/record on a 5 s tick that is far more than a shift.
 - Size the buffer explicitly and **log wrap events**. A silently overwriting buffer discards exactly

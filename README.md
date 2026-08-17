@@ -5,8 +5,9 @@ Thapar Institute of Engineering and Technology
 
 An **environmental** hazard classifier for the Smart Mining Helmet. Two models over one shared
 label space: an int8 1D-CNN on the ESP32-S3 via TensorFlow Lite Micro, and an unconstrained model
-on the dashboard host. The on-helmet model is the safety authority; the host model is an enrichment
-layer that adds imputation and uncertainty.
+on the dashboard host. The host model is **primary**; the on-helmet model is an **offline-only
+fallback** that takes over when the link drops. A deterministic threshold layer runs on-device
+continuously, independently of both, and its alarm is `max()`'d with the model's.
 
 Seven gas and environmental channels recorded, **five fed to the models** (as 7 input-tensor
 columns — H2S is 3 one-hot columns, not 1, per the 16 August hardware-alignment pass), **seven
@@ -42,10 +43,25 @@ code in the firmware yet.
 
 Read this before quoting any number from this repo.
 
+> ### ⚠ Every E2 number below is a STRESS TEST, not a deployment estimate (finding, 16 Aug 2026)
+>
+> `ShiftConfig` applies a shared **±10–20 % multiplicative gain** to every continuous channel. On
+> O2 (baseline 20.9 % vol) that is **±2.09–4.18 % vol** against a decision band (19.5–21.0) just
+> **1.5 % vol wide** — the perturbation is **larger than the entire band**, on a cell the system
+> field-calibrates to 20.9 every session. Hardware-plausible is ±2 %, so E2's O2 gain is **5–10×
+> what the hardware can produce**.
+>
+> Consequence: **no E2 figure in this repo — 24.4 %, 0.458, 0.513, or any later one — may be
+> presented as expected field performance.** They measure survival of a shift more severe than
+> deployment, which is a legitimate and demanding test, but a different claim. Deployment
+> performance is E3/E4, and neither has data. Full derivation: `PC_MODEL_SPEC.md` §4.2a, per-channel
+> hardware comparison §4.0g.3. **E2 itself is deliberately unchanged** — this is a labelling
+> correction, not a re-run.
+
 | Regime | What it is | v0.1 result |
 |---|---|---|
 | **E1** — i.i.d. synthetic | Pipeline sanity check | 100% — **not a performance claim** |
-| **E2** — shifted generator | Robustness to misspecification | **24.4%** (chance was 12.5%) |
+| **E2** — shifted generator | Robustness to misspecification (**stress test — see above**) | **24.4%** (chance was 12.5%) |
 | **E2_hardware_reality** | E2 + real hardware constraints | **1.4%** — below chance |
 | **E3** — real Safe recordings | False alarms per hour | **no real data exists** |
 | **E4** — real excursions | Per-class recall on real signals | **no real data exists** |

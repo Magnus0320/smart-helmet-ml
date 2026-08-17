@@ -23,8 +23,8 @@ live in the separate `Capstone-Project` repo and are referenced here by name, no
 | File | What it governs |
 |---|---|
 | **`INFERENCE_CONTRACT.md`** | **Binding interface.** Feature/class ordering, units, validity semantics, structural class masking, inference record schema, severity, handoff rules. Neither model spec may redefine anything in it. |
-| `TINY_MODEL_SPEC.md` | On-helmet model v0.2 — arena-constrained, safety authority |
-| `PC_MODEL_SPEC.md` | Dashboard-host model — unconstrained, enrichment layer |
+| `TINY_MODEL_SPEC.md` | On-helmet model v0.2 — arena-constrained, offline-only fallback |
+| `PC_MODEL_SPEC.md` | Dashboard-host model — unconstrained, **primary** |
 | `QUANT_BUGS_NOTE.md` | Active quantization defects; handed to Srijan and Ruhaab |
 
 **Status: approved by Abhimanyu, 9 August 2026.** Build against them.
@@ -40,10 +40,11 @@ gap is a training-distribution problem, so retraining first produces a number wi
 ## The two models
 
 - **Edge (v0.1 exists, v0.2 specified)** — 1D-CNN, int8, ~54 KB arena, **7-class** output.
-  **This is the safety authority at all times, not a fallback.** It therefore needs *more*
-  validation than the PC model, not less — it is what remains when everything else has failed.
+  **Offline-only fallback** (contract §1, revised 16 Aug on the mentor's direction). It still needs
+  *more* validation than its demotion suggests — it is what remains when everything else has failed.
 - **PC (specified, not built)** — multi-head TCN. Same 7 classes, plus imputation of absent
-  channels with uncertainty. Enrichment only; never holds exclusive alarm authority.
+  channels with uncertainty. **Primary** — runs whenever the link is up. Never holds *exclusive*
+  alarm authority: the on-device threshold layer runs independently in every link state.
 
 ---
 

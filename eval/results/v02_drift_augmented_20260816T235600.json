@@ -1,0 +1,488 @@
+{
+  "seeds": [
+    1,
+    2,
+    3,
+    4,
+    5
+  ],
+  "augmentation": {
+    "gain_fraction": {
+      "CO": 0.05,
+      "CO2": 0.05,
+      "O2": 0.02
+    },
+    "offset_sigma": {
+      "CO": 1.0,
+      "CO2": 25.0,
+      "O2": 0.15
+    },
+    "ch4_eps_sigma": 0.04,
+    "h2s_jitter_prob": 0.15,
+    "sourcing": "PC_MODEL_SPEC.md Sec4.0g.2 -- hardware-derived, not from ShiftConfig"
+  },
+  "summary_e1": {
+    "nn": {
+      "Safe": {
+        "mean": 0.999898972891059,
+        "std": 8.248828903124765e-05
+      },
+      "Methane_Risk": {
+        "mean": 0.9973333037033745,
+        "std": 0.0013333851852469325
+      },
+      "Combined_Hazard": {
+        "mean": 0.995344363379853,
+        "std": 0.0016240552351052
+      },
+      "macro_f1_over_model_classes": {
+        "mean": 0.9975255466580956,
+        "std": 0.0008358726174148226
+      }
+    },
+    "threshold": {
+      "Safe": {
+        "mean": 0.9673477836086264,
+        "std": 0.0014906446966360145
+      },
+      "Methane_Risk": {
+        "mean": 0.5949868806438351,
+        "std": 0.020335706987351838
+      },
+      "Combined_Hazard": {
+        "mean": 0.7926846592497923,
+        "std": 0.019925154469948463
+      },
+      "macro_f1_over_model_classes": {
+        "mean": 0.785006441167418,
+        "std": 0.00862592229786364
+      }
+    },
+    "gbt": {
+      "Safe": {
+        "mean": 0.9999663242970197,
+        "std": 6.735140596059175e-05
+      },
+      "Methane_Risk": {
+        "mean": 0.9959910218241799,
+        "std": 0.001351252157275361
+      },
+      "Combined_Hazard": {
+        "mean": 0.9966776967131864,
+        "std": 0.0020942587536081432
+      },
+      "macro_f1_over_model_classes": {
+        "mean": 0.9975450142781286,
+        "std": 0.0010760158879545554
+      }
+    },
+    "always_safe": {
+      "Safe": {
+        "mean": 0.9519230769230769,
+        "std": 0.0
+      },
+      "Methane_Risk": {
+        "mean": 0.0,
+        "std": 0.0
+      },
+      "Combined_Hazard": {
+        "mean": 0.0,
+        "std": 0.0
+      },
+      "macro_f1_over_model_classes": {
+        "mean": 0.3173076923076923,
+        "std": 0.0
+      }
+    }
+  },
+  "summary_e2": {
+    "nn": {
+      "Safe": {
+        "mean": 0.5899833423996234,
+        "std": 0.12396370213986531
+      },
+      "Methane_Risk": {
+        "mean": 0.4254075744799041,
+        "std": 0.17894478431292352
+      },
+      "Combined_Hazard": {
+        "mean": 0.16188569611519432,
+        "std": 0.011985222024813854
+      },
+      "macro_f1_over_model_classes": {
+        "mean": 0.3924255376649073,
+        "std": 0.09905005138925241
+      }
+    },
+    "threshold": {
+      "Safe": {
+        "mean": 0.636847893522947,
+        "std": 0.009305190656223709
+      },
+      "Methane_Risk": {
+        "mean": 0.3186729602001909,
+        "std": 0.0124122396747805
+      },
+      "Combined_Hazard": {
+        "mean": 0.5841909770064304,
+        "std": 0.021440807087339562
+      },
+      "macro_f1_over_model_classes": {
+        "mean": 0.5132372769098562,
+        "std": 0.011290754904436196
+      }
+    },
+    "gbt": {
+      "Safe": {
+        "mean": 0.9188125199337802,
+        "std": 0.0246648737317273
+      },
+      "Methane_Risk": {
+        "mean": 0.5678360689511942,
+        "std": 0.039311484625454564
+      },
+      "Combined_Hazard": {
+        "mean": 0.5065588727372679,
+        "std": 0.06661164832667915
+      },
+      "macro_f1_over_model_classes": {
+        "mean": 0.6644024872074141,
+        "std": 0.04024290575950137
+      }
+    },
+    "always_safe": {
+      "Safe": {
+        "mean": 0.9519230769230769,
+        "std": 0.0
+      },
+      "Methane_Risk": {
+        "mean": 0.0,
+        "std": 0.0
+      },
+      "Combined_Hazard": {
+        "mean": 0.0,
+        "std": 0.0
+      },
+      "macro_f1_over_model_classes": {
+        "mean": 0.3173076923076923,
+        "std": 0.0
+      }
+    }
+  },
+  "e2_gap_nn_minus_threshold": {
+    "Safe": -0.04686455112332366,
+    "Methane_Risk": 0.1067346142797132,
+    "Combined_Hazard": -0.4223052808912361
+  },
+  "verdict": "RESULT -- beats constant AND beats threshold on >=1 class; set the gate.",
+  "pooled_confusion_matrix_e2": {
+    "labels": [
+      "Safe",
+      "Methane_Risk",
+      "Combined_Hazard"
+    ],
+    "matrix": [
+      [
+        6394,
+        1330,
+        7126
+      ],
+      [
+        44,
+        381,
+        325
+      ],
+      [
+        11,
+        22,
+        717
+      ]
+    ],
+    "true_counts": {
+      "Safe": 14850,
+      "Methane_Risk": 750,
+      "Combined_Hazard": 750
+    },
+    "predicted_counts": {
+      "Safe": 6449,
+      "Methane_Risk": 1733,
+      "Combined_Hazard": 8168
+    },
+    "safe_recall": 0.43057239057239055,
+    "n": 16350
+  },
+  "per_seed_e1": [
+    {
+      "nn": {
+        "Safe": 1.0,
+        "Methane_Risk": 0.9966555183946488,
+        "Combined_Hazard": 0.9966777408637874,
+        "macro_f1_over_model_classes": 0.9977777530861455
+      },
+      "threshold": {
+        "Safe": 0.9673047602913772,
+        "Methane_Risk": 0.6181818181818182,
+        "Combined_Hazard": 0.8110236220472441,
+        "macro_f1_over_model_classes": 0.7988367335068132
+      },
+      "gbt": {
+        "Safe": 1.0,
+        "Methane_Risk": 0.9966555183946488,
+        "Combined_Hazard": 0.9966777408637874,
+        "macro_f1_over_model_classes": 0.9977777530861455
+      },
+      "always_safe": {
+        "Safe": 0.9519230769230769,
+        "Methane_Risk": 0.0,
+        "Combined_Hazard": 0.0,
+        "macro_f1_over_model_classes": 0.3173076923076923,
+        "realized_safe_fraction": 0.908256880733945
+      }
+    },
+    {
+      "nn": {
+        "Safe": 0.9998316214850985,
+        "Methane_Risk": 0.9966555183946488,
+        "Combined_Hazard": 0.9933774834437086,
+        "macro_f1_over_model_classes": 0.9966215411078186
+      },
+      "threshold": {
+        "Safe": 0.9690617075232459,
+        "Methane_Risk": 0.6063348416289592,
+        "Combined_Hazard": 0.753968253968254,
+        "macro_f1_over_model_classes": 0.7764549343734863
+      },
+      "gbt": {
+        "Safe": 1.0,
+        "Methane_Risk": 0.9966555183946488,
+        "Combined_Hazard": 0.9966777408637874,
+        "macro_f1_over_model_classes": 0.9977777530861455
+      },
+      "always_safe": {
+        "Safe": 0.9519230769230769,
+        "Methane_Risk": 0.0,
+        "Combined_Hazard": 0.0,
+        "macro_f1_over_model_classes": 0.3173076923076923,
+        "realized_safe_fraction": 0.908256880733945
+      }
+    },
+    {
+      "nn": {
+        "Safe": 0.9998316214850985,
+        "Methane_Risk": 1.0,
+        "Combined_Hazard": 0.9966777408637874,
+        "macro_f1_over_model_classes": 0.9988364541162952
+      },
+      "threshold": {
+        "Safe": 0.9645942740979163,
+        "Methane_Risk": 0.5981308411214953,
+        "Combined_Hazard": 0.8015564202334631,
+        "macro_f1_over_model_classes": 0.7880938451509584
+      },
+      "gbt": {
+        "Safe": 0.9998316214850985,
+        "Methane_Risk": 0.9966777408637874,
+        "Combined_Hazard": 1.0,
+        "macro_f1_over_model_classes": 0.9988364541162952
+      },
+      "always_safe": {
+        "Safe": 0.9519230769230769,
+        "Methane_Risk": 0.0,
+        "Combined_Hazard": 0.0,
+        "macro_f1_over_model_classes": 0.3173076923076923,
+        "realized_safe_fraction": 0.908256880733945
+      }
+    },
+    {
+      "nn": {
+        "Safe": 0.9998316214850985,
+        "Methane_Risk": 0.9966777408637874,
+        "Combined_Hazard": 0.9933333333333333,
+        "macro_f1_over_model_classes": 0.996614231894073
+      },
+      "threshold": {
+        "Safe": 0.9678510998307953,
+        "Methane_Risk": 0.5945945945945946,
+        "Combined_Hazard": 0.796875,
+        "macro_f1_over_model_classes": 0.78644023147513
+      },
+      "gbt": {
+        "Safe": 1.0,
+        "Methane_Risk": 0.9966777408637874,
+        "Combined_Hazard": 0.9966555183946488,
+        "macro_f1_over_model_classes": 0.9977777530861452
+      },
+      "always_safe": {
+        "Safe": 0.9519230769230769,
+        "Methane_Risk": 0.0,
+        "Combined_Hazard": 0.0,
+        "macro_f1_over_model_classes": 0.3173076923076923,
+        "realized_safe_fraction": 0.908256880733945
+      }
+    },
+    {
+      "nn": {
+        "Safe": 1.0,
+        "Methane_Risk": 0.9966777408637874,
+        "Combined_Hazard": 0.9966555183946488,
+        "macro_f1_over_model_classes": 0.9977777530861452
+      },
+      "threshold": {
+        "Safe": 0.9679270762997975,
+        "Methane_Risk": 0.5576923076923077,
+        "Combined_Hazard": 0.8,
+        "macro_f1_over_model_classes": 0.7752064613307018
+      },
+      "gbt": {
+        "Safe": 1.0,
+        "Methane_Risk": 0.9932885906040269,
+        "Combined_Hazard": 0.9933774834437086,
+        "macro_f1_over_model_classes": 0.9955553580159119
+      },
+      "always_safe": {
+        "Safe": 0.9519230769230769,
+        "Methane_Risk": 0.0,
+        "Combined_Hazard": 0.0,
+        "macro_f1_over_model_classes": 0.3173076923076923,
+        "realized_safe_fraction": 0.908256880733945
+      }
+    }
+  ],
+  "per_seed_e2": [
+    {
+      "nn": {
+        "Safe": 0.5972189488569408,
+        "Methane_Risk": 0.43389830508474575,
+        "Combined_Hazard": 0.14685314685314685,
+        "macro_f1_over_model_classes": 0.3926568002649445
+      },
+      "threshold": {
+        "Safe": 0.6403607666290868,
+        "Methane_Risk": 0.30303030303030304,
+        "Combined_Hazard": 0.5722379603399433,
+        "macro_f1_over_model_classes": 0.5052096766664445
+      },
+      "gbt": {
+        "Safe": 0.9400462551147483,
+        "Methane_Risk": 0.5754716981132075,
+        "Combined_Hazard": 0.5737373737373738,
+        "macro_f1_over_model_classes": 0.6964184423217765
+      },
+      "always_safe": {
+        "Safe": 0.9519230769230769,
+        "Methane_Risk": 0.0,
+        "Combined_Hazard": 0.0,
+        "macro_f1_over_model_classes": 0.3173076923076923,
+        "realized_safe_fraction": 0.908256880733945
+      }
+    },
+    {
+      "nn": {
+        "Safe": 0.35937068727573834,
+        "Methane_Risk": 0.1471790678659035,
+        "Combined_Hazard": 0.1652892561983471,
+        "macro_f1_over_model_classes": 0.22394633711332965
+      },
+      "threshold": {
+        "Safe": 0.6422964790311729,
+        "Methane_Risk": 0.3316062176165803,
+        "Combined_Hazard": 0.5823529411764706,
+        "macro_f1_over_model_classes": 0.5187518792747413
+      },
+      "gbt": {
+        "Safe": 0.9115124977193942,
+        "Methane_Risk": 0.5601750547045952,
+        "Combined_Hazard": 0.48172757475083056,
+        "macro_f1_over_model_classes": 0.6511383757249399
+      },
+      "always_safe": {
+        "Safe": 0.9519230769230769,
+        "Methane_Risk": 0.0,
+        "Combined_Hazard": 0.0,
+        "macro_f1_over_model_classes": 0.3173076923076923,
+        "realized_safe_fraction": 0.908256880733945
+      }
+    },
+    {
+      "nn": {
+        "Safe": 0.638501941082439,
+        "Methane_Risk": 0.5811965811965812,
+        "Combined_Hazard": 0.15153087701089776,
+        "macro_f1_over_model_classes": 0.4570764664299727
+      },
+      "threshold": {
+        "Safe": 0.6219290263876252,
+        "Methane_Risk": 0.3121951219512195,
+        "Combined_Hazard": 0.5521126760563381,
+        "macro_f1_over_model_classes": 0.4954122747983942
+      },
+      "gbt": {
+        "Safe": 0.9328558639212176,
+        "Methane_Risk": 0.6294416243654822,
+        "Combined_Hazard": 0.5133689839572193,
+        "macro_f1_over_model_classes": 0.6918888240813064
+      },
+      "always_safe": {
+        "Safe": 0.9519230769230769,
+        "Methane_Risk": 0.0,
+        "Combined_Hazard": 0.0,
+        "macro_f1_over_model_classes": 0.3173076923076923,
+        "realized_safe_fraction": 0.908256880733945
+      }
+    },
+    {
+      "nn": {
+        "Safe": 0.7319957761351636,
+        "Methane_Risk": 0.6434108527131783,
+        "Combined_Hazard": 0.18099547511312217,
+        "macro_f1_over_model_classes": 0.5188007013204881
+      },
+      "threshold": {
+        "Safe": 0.6485037963376508,
+        "Methane_Risk": 0.31155778894472363,
+        "Combined_Hazard": 0.6011560693641619,
+        "macro_f1_over_model_classes": 0.5204058848821788
+      },
+      "gbt": {
+        "Safe": 0.936041332620702,
+        "Methane_Risk": 0.568019093078759,
+        "Combined_Hazard": 0.5708661417322834,
+        "macro_f1_over_model_classes": 0.6916421891439147
+      },
+      "always_safe": {
+        "Safe": 0.9519230769230769,
+        "Methane_Risk": 0.0,
+        "Combined_Hazard": 0.0,
+        "macro_f1_over_model_classes": 0.3173076923076923,
+        "realized_safe_fraction": 0.908256880733945
+      }
+    },
+    {
+      "nn": {
+        "Safe": 0.6228293586478352,
+        "Methane_Risk": 0.321353065539112,
+        "Combined_Hazard": 0.16475972540045766,
+        "macro_f1_over_model_classes": 0.3696473831958016
+      },
+      "threshold": {
+        "Safe": 0.6311493992291998,
+        "Methane_Risk": 0.33497536945812806,
+        "Combined_Hazard": 0.6130952380952381,
+        "macro_f1_over_model_classes": 0.526406668927522
+      },
+      "gbt": {
+        "Safe": 0.8736066502928396,
+        "Methane_Risk": 0.5060728744939271,
+        "Combined_Hazard": 0.3930942895086321,
+        "macro_f1_over_model_classes": 0.590924604765133
+      },
+      "always_safe": {
+        "Safe": 0.9519230769230769,
+        "Methane_Risk": 0.0,
+        "Combined_Hazard": 0.0,
+        "macro_f1_over_model_classes": 0.3173076923076923,
+        "realized_safe_fraction": 0.908256880733945
+      }
+    }
+  ]
+}

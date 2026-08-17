@@ -16,8 +16,11 @@ schema and handoff rules are contract-owned and are not redefined here.
 A model running on the dashboard host, sized for laptop compute rather than the ESP32-S3's 64 KB
 arena. Two heads: hazard classification, and **imputation of absent channels**.
 
-It does not replace the on-helmet model (`TINY_MODEL_SPEC.md`), which is the safety authority per
-`INFERENCE_CONTRACT.md` §1. This model is an enrichment layer.
+**This is the primary model** per `INFERENCE_CONTRACT.md` §1 (revised 16 Aug 2026 on the mentor's
+direction): it runs whenever the helmet has a network link. The on-helmet model
+(`TINY_MODEL_SPEC.md`) is the offline-only fallback. Neither carries alarm coverage alone — the
+deterministic threshold layer runs on-device continuously and its alarm is `max()`'d with the
+model's (§4).
 
 **Changed in v0.2 of this spec:** the concentration head is redefined as imputation (§2.3); the
 handoff architecture moved wholesale to `INFERENCE_CONTRACT.md` §5; CH4 and H2S are ADC-only
@@ -397,7 +400,8 @@ not the accuracy number.**
 **Moved to `INFERENCE_CONTRACT.md` §5.** It is the interface between the two models, so it lives
 in the contract; duplicating it here would guarantee drift.
 
-The parts that constrain *this* model: the PC model never holds exclusive alarm authority (§1);
+The parts that constrain *this* model: the PC model is primary but never holds *exclusive* alarm
+authority, because the on-device threshold layer runs independently of it in every link state (§1);
 it emits the shared record with `inference_source: pc_live` or `pc_backfill` (§3); it reprocesses
 backfilled windows non-realtime but never retroactively clears an alarm (§5.3); and displayed
 severity is `max(threshold, edge, pc)` (§4).
@@ -447,6 +451,11 @@ two further results from the same run pin that down:
   "classical beats deep." Everything *learned from this generator* fails under shift; only the
   threshold rules — which learned nothing from it — hold up. That isolates the fault to the
   training distribution rather than to model class or capacity.
+
+  > **Refined, 16 Aug 2026 (§4.0h).** Right conclusion, too-broad scope: this GBT trained **without
+  > drift augmentation**. With it, the same model class scores **0.664 on E2 vs the threshold's
+  > 0.513, on every seed.** The fault was the training distribution's **missing `Safe`-manifold
+  > drift width** specifically — not "everything learned from this generator."
 - **Float scores worse than int8 on E2** (0.1285 vs 0.2441). The v0.1 README's "quantisation gap
   0.00 pp" was an E1 measurement and is meaningless under shift. **The cause is not regularisation**
   — int8's bounded arithmetic was truncating Temp/Hum corruption that float propagated faithfully.
@@ -983,15 +992,342 @@ per-seed detail: `eval/results/v02_diagnostics_20260816T211306.json`):
   substantial E2 shift (gain drift, baseline drift, cadence realism, packet dropout, spikes, H2S
   state-boundary jitter) — not an implementation bug within what was tested here.
 
-**This is now the honest negative result, attributed rather than assumed.** Per the pre-registered
-rule at the top of this diagnostic: *"If after all three the model still doesn't beat the threshold
-baseline under E2, that IS the honest negative result."* Both candidate implementation artifacts
-were tested and substantially ruled out as the primary cause — the model does not beat the
-threshold baseline on any retained class under E2, and this is now a measurement of the
-architecture's robustness rather than a bug report. **Regularization, dropout and channel-dropout
-augmentation are the next real question, deliberately not built in this pass** so this attribution
-would not be muddied by a third simultaneous change — and are the direction this result points
-effort toward, not the generator or label-space work, both of which are settled by §4.0c.
+**"Honest negative result" was premature — retracted below, same day.** §4.0e as originally written
+stopped as soon as the two hypothesized artifacts were ruled out, without re-applying the bar that
+flagged the original 0.0835 as suspicious in the first place: **every number in the table above
+(0.107–0.161) is still below what a constant always-predict-Safe rule scores on this eval prior**
+(0.317 — see §4.0f). A model below a constant predictor is degenerate output, not weak
+generalisation, and "ruled out two specific causes" is not the same claim as "therefore this is
+weak generalisation." §4.0f re-applies the bar and reclassifies.
+
+### 4.0f Reclassified, 16 August 2026 — degenerate output, not a shift-sensitivity measurement
+
+One more diagnostic run, no new fixes, no new variants
+(`eval/train_and_evaluate_v02_diagnostics_v2.py`), answering four questions before drawing any
+conclusion:
+
+**1. E1 alongside E2, same realistic (E2-matching) prior for both, all four variants.**
+
+| Variant | E1 macro-F1 | E2 macro-F1 |
+|---|---|---|
+| `baseline` | 0.999 ± 0.001 | 0.069 ± 0.014 |
+| `groupnorm` | 0.998 ± 0.002 | 0.088 ± 0.031 |
+| `bn_recalibrated` | 0.998 ± 0.002 | 0.088 ± 0.025 |
+| `logit_adjusted` | 0.999 ± 0.001 | 0.074 ± 0.020 |
+| **always-Safe (constant)** | **0.317 ± 0.000** | **0.317 ± 0.000** |
+
+E1 is strong for every variant (~0.998–0.999) — rules out a pipeline or input-construction bug in
+training. But **every trained variant scores below the constant predictor on E2**, and by a wide
+margin (0.069–0.088 against 0.317). E1 strong + E2 below-constant is necessary but not sufficient
+for "real shift sensitivity" — question 3 decides which of the two remaining categories this is.
+
+**2. Always-Safe as an explicit row.** Computed analytically from the realized E2 prior
+(Safe = 90.8%): `F1_Safe = 2·precision·recall/(precision+recall)` with precision = 0.908,
+recall = 1 → 0.9519; `F1_MR = F1_CH = 0` (never predicted). Macro = 0.3173, matching exactly.
+Now a standing row — every future model number in this document is compared against it.
+
+**3. Pooled E2 confusion matrix, `logit_adjusted` (the best-scoring variant), 5 seeds combined,
+n = 16,350 — raw counts, not a summary:**
+
+```
+                    predicted
+                Safe    MR     CH
+true  Safe    269    7202   7379    (14,850 true)
+      MR        0     407    343    (   750 true)
+      CH       12     321    417    (   750 true)
+
+predicted totals:  Safe=281   MR=7930   CH=8139
+true totals:       Safe=14850 MR=750   CH=750
+```
+
+**The prediction distribution is collapsed onto the rare classes, not roughly matched to the true
+prior.** True Safe fraction is 90.8%; predicted Safe fraction is 1.7%. `Methane_Risk` and
+`Combined_Hazard` together account for 98.3% of predictions against a true combined rate of 9.2%
+— close to inverted, not "the model leans hazard-heavy under uncertainty." Safe recall is 1.8%
+(269/14,850): the model calls the overwhelming majority of genuinely safe windows a hazard.
+
+**4. `model_input()` column consistency, checked directly.** Training-path and E2-eval-path
+tensors verified identical in column count, H2S one-hot validity (sums to 1 in both), and O2/CH4
+column alignment against their telemetry source indices, every seed. **No reorder bug** —
+`INFERENCE_CONTRACT.md` §2.1a's failure mode is not what happened here.
+
+**Classification, per the pre-registered rule:**
+
+- E1 strong — not a pipeline bug (rules out category 3).
+- E2 below-constant **and** the prediction distribution is collapsed onto the rare classes, not
+  matched to true priors — **this is category 2: an unresolved implementation issue.**
+
+**This is explicitly not evidence about whether ML degrades more or less gracefully than a fixed
+threshold under drift, and must not be characterised that way.** §4.0e's "honest negative result"
+and its attribution to "genuine lack of robustness in an under-regularized model" are retracted.
+Ruling out frozen BN statistics and prior mismatch as *dominant* causes (§4.0e's runs, which stand
+as measurements) does not mean the residual is architecture-robustness signal — the near-total
+loss of `Safe` recall (1.8%) alongside intact within-hazard discrimination (`MR` and `CH` are each
+correctly recovered more often than their false-positive rate into each other, per the matrix
+above) points at something more specific still to find, not general fragility. **Not diagnosed
+further in this pass — no fixes, no new variants, per instruction.** Regularization, dropout and
+channel-dropout augmentation remain out of scope until the output is non-degenerate; adding them
+now would not be testable against anything.
+
+### 4.0g Drift augmentation — hardware-derived magnitudes, PROPOSED, awaiting approval
+
+**Status: magnitudes proposed, not yet run. Nothing in this section has been trained or measured.**
+
+**The mechanism this tests.** §4.0f's matrix shows `Safe` recall at 1.8% while `Methane_Risk` and
+`Combined_Hazard` still separate from *each other* at ~54%. The learned representation survived
+the shift; one decision boundary did not. `Safe` is the only class defined by *proximity to
+baseline on every channel simultaneously*, and the training generator contains only independent
+per-sample Gaussian noise — `gain_drift` and `baseline_drift` live in `eval/shift.py` and are
+applied at **evaluation time only**. So training presents `Safe` as a tight point cloud, and E2's
+per-window multiplicative gain translates every window off it at once. The threshold baseline
+survives the same drift because its cutoffs (CO 35 ppm, O2 19.5 %, CO2 2000 ppm) sit far above the
+`Safe` range, so the margin absorbs the offset. This also explains why BatchNorm, GroupNorm and
+logit adjustment all changed nothing (§4.0e): none of them moves that boundary.
+
+**The test:** retrain with the same *class* of perturbation applied at training time, so the model
+sees a `Safe` region with realistic width rather than a point cloud. One run.
+
+#### 4.0g.1 Sourcing rule, and why it matters here specifically
+
+**Magnitudes are derived from hardware plausibility — `Sensor-Alignment-Brief.md` and datasheet
+characteristics — never from `ShiftConfig`'s E2 values.** Drawing them from the evaluation
+distribution would be training on the test distribution, the identical error §4.0a.3 already
+caught and discarded in the `baselines.py` CH4/H2S cutoffs (*"a gate fitted on the evaluation
+distribution is not a gate"*). Where a datasheet figure is not available, a **conservative** value
+is used and labelled as such below; nothing is reverse-engineered from what would make E2 score
+well.
+
+**Anti-gaming note, stated because the direction of the bias matters.** Every derived magnitude
+below is *smaller* than its E2 counterpart. That is the conservative direction **against** the
+hypothesis being tested, not for it: narrower training augmentation means the model still sees a
+narrower `Safe` manifold than E2 presents, making the collapse *less* likely to be fixed, not
+more. If the augmentation works despite under-covering E2, the mechanism is real; if it fails,
+that is a genuine outcome and not an artifact of having tuned the magnitudes generously.
+
+#### 4.0g.2 Per-channel derivation
+
+**CO — Winsen ZE07-CO, electrochemical, factory-calibrated digital ppm.**
+Two physically independent mechanisms, so gain and offset are separate parameters.
+*Gain (span drift):* ±5%. Electrochemical CO cell span drift is conventionally quoted at a few
+percent per year, with temperature sensitivity on top; ±5% between sessions is generous for that
+class of part. **Conservative — not a cited ZE07 figure.**
+*Offset (zero drift):* σ = 1.0 ppm. The brief gives 0.1 ppm resolution and alert thresholds at
+2/10/20/35 ppm; a 1 ppm zero offset is half the lowest alert threshold — a meaningful but not
+absurd between-session zero drift for an electrochemical cell. **Conservative — not a cited
+figure.**
+
+**CO2 — Sensirion SCD40. The one channel with a genuine published accuracy spec.**
+Datasheet accuracy over the 400–2000 ppm range (the range the brief confirms, and the range
+`gen_co2_buildup` was corrected into per §4.0b.3) is **±(50 ppm + 5% of reading)**. That decomposes
+directly onto the two mechanisms:
+*Gain:* ±5%, the proportional term, read straight off the spec.
+*Offset:* σ = 25 ppm, treating the ±50 ppm additive term as an approximate 2σ bound.
+ASC (automatic self-calibration, enabled per `INFERENCE_CONTRACT.md` §2.1) continuously re-anchors
+the baseline against 400 ppm fresh air, which bounds long-term offset drift and is the reason not
+to inflate this further. **Datasheet-derived.**
+
+**O2 — DFRobot Gravity SEN0322, electrochemical, field-calibrated to 20.9 in fresh air.**
+*Offset:* σ = 0.15 % vol. Per-session field calibration to 20.9 (`INFERENCE_CONTRACT.md` §2.1)
+directly bounds this — after calibration, residual offset is on the order of calibration
+precision, and the brief gives resolution ~0.1 % vol, so ~1.5 resolution steps.
+*Gain:* ±2%. Electrochemical O2 cell output is temperature-dependent; a couple of percent across a
+shift's temperature swing is plausible. Note ±2% of 20.9 is already ±0.42 % vol — **28% of the
+entire 19.5–21.0 decision band the brief identifies** — so a larger figure is not defensible for a
+cell that is re-zeroed each session. **Conservative, bounded by the calibration argument.**
+
+**CH4 — MQ-4, ratio-normalised ADC. Uses the ε model already in this document, not a new
+parameter.**
+§4.0a.2 established the correct functional form for a ratio-normalised channel —
+`x̂ = (1+x)/(1+ε) − 1`, **one** parameter producing both an offset and a gain change, with the
+explicit instruction *"do not model offset and scale as independent perturbations"* — and declared
+**σ_session = 0.04** as the interim placeholder, grounded in warm-up completeness and clean-air
+purity at capture, pending the N ≥ 20 power-cycle experiment. That value is reused verbatim here.
+It was derived independently of and prior to any E2 tuning, and remains **a declared placeholder,
+not a measurement**, exactly as §4.0a.2 labels it. Per-window constant (drift timescales are hours;
+a window is 50 s). **Spec-derived, placeholder status carried forward.**
+
+**H2S — DFRobot Fermion SEN0568, categorical.**
+Calibration drift cannot manifest as a continuous distortion on a 3-state output; per §4.0a.5 it
+becomes **state-boundary jitter**. Hardware basis: the firmware's ~2 s hold counter against a 2 Hz
+sensor rate makes transition timing uncertain by roughly one hold-counter period, i.e. ±1 tick at
+the model's 1 Hz tick. *Probability:* 0.15 per window. **Conservative — deliberately half E2's
+0.3, because that 0.3 was itself chosen rather than derived.**
+
+**Temp / Hum:** no augmentation. Not model inputs (§1.5, `TINY_MODEL_SPEC.md` §1.7), so their
+perturbation cannot reach the model.
+
+#### 4.0g.3 Proposed training augmentation vs. E2's `ShiftConfig`, per channel
+
+| Channel | Mechanism | **Proposed (training)** | E2 `ShiftConfig` (eval) | Ratio | Basis |
+|---|---|---|---|---|---|
+| CO | gain | **±5%** | ±10–20% | 2–4× smaller | conservative |
+| CO | offset σ | **1.0 ppm** | 1.5 ppm | 1.5× smaller | conservative |
+| CO2 | gain | **±5%** | ±10–20% | 2–4× smaller | **datasheet** (5%-of-reading term) |
+| CO2 | offset σ | **25 ppm** | 40 ppm | 1.6× smaller | **datasheet** (±50 ppm as 2σ) |
+| O2 | gain | **±2%** | ±10–20% | **5–10× smaller** | conservative + calibration bound |
+| O2 | offset σ | **0.15 % vol** | 0.2 % vol | 1.3× smaller | resolution + per-session calibration |
+| CH4 | ε (single param) | **σ = 0.04**, ratio form | additive σ = 0.15 **and** ±10–20% gain | structurally different | §4.0a.2 placeholder |
+| H2S | boundary jitter | **p = 0.15** | p = 0.30 | 2× smaller | conservative |
+| Temp/Hum | — | **none** | σ 0.8 / 4.0 | n/a | not model inputs |
+
+**How and why these differ — three distinct kinds of difference, not one:**
+
+1. **Offsets are broadly comparable (1.3–1.6× smaller).** E2's additive zero-drift terms are
+   roughly hardware-plausible. This is the part of E2's shift model that holds up.
+
+2. **Gains differ by 2–10×, and O2 is the extreme case.** E2 applies a single shared ±10–20%
+   multiplicative range to *every* continuous channel. On O2 that is ±2.09 to ±4.18 % vol against a
+   decision band (19.5–21.0) only **1.5 % vol wide** — the gain perturbation alone is **1.4× to
+   2.8× the width of the entire band**, on a cell the system field-calibrates to 20.9 every
+   session. That is not a hardware-plausible figure for this part, and it is the single largest
+   divergence in the table. It is also precisely the perturbation the diagnosed mechanism says
+   destroys the `Safe` boundary. **Recorded as an observation about E2's shift model; E2 is NOT
+   changed in this run** — it remains the fixed evaluation distribution, and changing the eval
+   target mid-diagnosis would invalidate comparison with every prior number in §4.0d–f.
+
+3. **CH4 differs structurally, not just in magnitude.** E2 applies additive drift *and* gain to a
+   ratio-normalised channel; §4.0a.2 already established that for such a channel the `ADC₀` error
+   model **replaces** additive `baseline_drift`, and that applying both double-counts the offset
+   term. The proposal uses the single-parameter ε form. This is following existing spec, not a new
+   decision.
+
+**Consistency with the k-sweep finding, worth stating plainly:** §4.0a.2/§4.0a.3 already recorded
+that `ShiftConfig`'s CH4/H2S magnitudes were hand-picked and that the threshold baseline swings
+0.48 → 0.21 across a plausible range of one such constant. So this table is **hardware-derived vs.
+hand-picked**, not *correct vs. wrong* — and the gap it exposes on O2 is a reason to re-derive
+E2's own magnitudes later, as its own separately-scoped piece of work, not now.
+
+#### 4.0g.4 Application and scope
+
+- Applied at **training time only**. E1 and E2 evaluation sets are untouched, so all numbers stay
+  comparable to §4.0d–f.
+- Gain and offset drawn **once per window** (not per sample) — per-sample draws would average out
+  and reproduce exactly the point-cloud `Safe` manifold the run exists to widen.
+- Applied to **all classes**, not only `Safe`: sensor calibration state is a property of the
+  session, not of the hazard present.
+- Normalisation statistics refit on the augmented training data, since that is what the model sees.
+- **No other change.** No dropout, no weight decay, no architecture edit, no new variants beyond
+  the augmented model itself.
+
+#### 4.0g.5 Pre-registered decision rule, fixed before the run
+
+- Beats **0.3173** (always-Safe) **and** beats the threshold baseline on any class under E2 → that
+  is the result; set the gate.
+- Beats 0.3173 but loses to the threshold baseline → **the honest negative result**, properly
+  attributed, reported as one.
+- Still below 0.3173 → **stop diagnosing.** Goes in as an unresolved implementation issue with the
+  full trail, exactly as §4.0f has it.
+
+Reporting on completion: E1, E2, the always-Safe row, per-class E2 gap against the threshold
+baseline, and the pooled confusion matrix, so `Safe` recall recovery is directly visible.
+
+**The evidential asymmetry — fixed here, before the numbers are seen, because it is the thing most
+likely to be misread afterwards.** The rule above is a **gate rule**: it decides what ships and
+what the report claims about performance. It is *not* a test of the §4.0f mechanism, and the two
+must not be conflated when the result is written up:
+
+- **If augmentation fixes the collapse → the mechanism is confirmed.** This direction is
+  informative precisely *because* the magnitudes under-cover E2 (§4.0g.1, §4.0g.3): recovering
+  `Safe` recall while training on a strictly narrower drift distribution than the eval set applies
+  is strong evidence that a too-tight training `Safe` manifold was the cause.
+- **If augmentation does not fix it → the mechanism is NOT falsified.** Under-coverage is exactly
+  the condition under which a correct diagnosis would still fail to produce a fix. Every derived
+  magnitude is 1.3–10× smaller than its E2 counterpart, and on O2 — the channel §4.0g.3 identifies
+  as the largest divergence and the most likely driver — training augmentation is **5–10× smaller**
+  than the eval perturbation. A model taught a `Safe` region ±2% wide on O2 and then evaluated
+  under ±10–20% would still meet windows far outside anything it saw. Failure is therefore
+  consistent with the mechanism being right *and* with it being wrong, and cannot distinguish them.
+
+**Consequence for the write-up, binding:** a loss here is reported as *"the pre-registered gate was
+not met"* — never as *"the diagnosis was wrong"* or *"the mechanism was ruled out."* Ruling the
+mechanism out would need a separate experiment that actually covers E2's magnitudes, and that
+experiment is not this one and is not authorised by this approval. The honest statement available
+under a loss is: the gate was not met, and the mechanism remains untested at the magnitudes that
+matter.
+
+### 4.0h Result — drift augmentation, measured 16 August 2026
+
+Run per §4.0g, `eval/train_with_drift_augmentation.py`, 5 seeds, magnitudes exactly as approved.
+Raw: `eval/results/v02_drift_augmented_20260816T235600.json`.
+
+#### 4.0h.1 The mechanism is confirmed
+
+| | pre-augmentation (§4.0f) | drift-augmented | |
+|---|---|---|---|
+| `Safe` recall (E2, pooled n=16,350) | **0.018** | **0.431** | **24× recovery** |
+| `Safe` windows predicted `Safe` | 269 / 14,850 | 6,394 / 14,850 | |
+| Total `Safe` predictions | 281 | 6,449 | |
+| E2 macro-F1 (NN) | 0.069 ± 0.014 | 0.392 ± 0.099 | |
+
+**The output is no longer degenerate, and §4.0f's category-2 classification is discharged.** The
+§4.0f diagnosis was correct: training presented `Safe` as a point cloud, and widening it with
+hardware-plausible per-window drift recovered the boundary. Per §4.0g.5's asymmetry note this is
+the informative direction — it worked *despite* augmentation magnitudes 1.3–10× smaller than the
+eval perturbation they were tested against.
+
+#### 4.0h.2 Full E2 table
+
+| Method | Safe | Methane_Risk | Combined_Hazard | Macro |
+|---|---|---|---|---|
+| **always-Safe (constant)** | 0.952 | 0.000 | 0.000 | **0.3173** |
+| NN (drift-augmented) | 0.590 ± 0.124 | 0.425 ± 0.179 | 0.162 ± 0.012 | 0.392 ± 0.099 |
+| Threshold baseline | 0.637 ± 0.009 | 0.319 ± 0.012 | 0.584 ± 0.021 | 0.513 ± 0.011 |
+| **GBT (drift-augmented)** | **0.919 ± 0.025** | **0.568 ± 0.039** | 0.507 ± 0.067 | **0.664 ± 0.040** |
+
+E1 is unchanged and near-ceiling for NN and GBT alike (0.998 / 0.998 macro), so augmentation cost
+nothing in-distribution.
+
+#### 4.0h.3 The pre-registered rule fires "set the gate" — with two caveats that must travel with it
+
+By §4.0g.5's rule the CNN beats the constant (0.392 > 0.3173) and beats the threshold baseline on
+one class (`Methane_Risk`, +0.107), so the rule returns **"that's the result."** Reporting that
+without the following would be misleading:
+
+**Caveat 1 — the CNN's per-class win is inside seed noise and flips sign.** `Methane_Risk` per
+seed: **+0.131, −0.184, +0.269, +0.332, −0.014** — three wins, two losses, σ = 0.179 against a
+mean gap of +0.107. On macro, seed 2 scores 0.224, *below* the 0.3173 constant. **The CNN's
+advantage is not reproducible across seeds and must not be quoted as a per-class win.** PROJECT_NOTES.md's
+own rule applies: a margin smaller than its own standard deviation is not a result.
+
+**Caveat 2 — `Combined_Hazard` is still badly broken for the CNN** (0.162 vs. the threshold's
+0.584). The pooled matrix shows why: 8,168 `Combined_Hazard` predictions against 750 true, with
+7,126 `Safe` windows misrouted there. `Safe` recall recovered; the `Safe`→`Combined_Hazard`
+boundary did not.
+
+```
+                    predicted
+                Safe     MR      CH
+true  Safe     6394    1330    7126     (14,850)
+      MR         44     381     325     (   750)
+      CH         11      22     717     (   750)
+```
+
+#### 4.0h.4 The actual result: a learned model does beat the thresholds — but it is the GBT
+
+**`GBT` beats the threshold baseline on macro (0.664 vs. 0.513) and on two of three classes, on
+every single seed** (0.696 / 0.651 / 0.692 / 0.692 / 0.591 against the threshold's ~0.50–0.53 —
+no overlap, unlike the CNN). Per-class: `Safe` +0.282, `Methane_Risk` +0.249, `Combined_Hazard`
+−0.078. This is the robust, reproducible finding from this run, and it is a stronger claim than
+the CNN's marginal one.
+
+**It also reverses a standing project finding.** §4.0 and `TINY_MODEL_SPEC.md` §1.8 record *"the
+GBT baseline collapses too — 0.1532 on E2 … everything learned from this generator fails under
+shift; only the threshold rules survive,"* used to argue the fault was the training distribution
+rather than model class. That conclusion was drawn from a GBT trained **without** drift
+augmentation. With it, the same model class on the same window statistics beats the rule set
+decisively. **The corrected statement:** what failed under shift was not "everything learned from
+this generator" but "everything learned from a generator whose `Safe` manifold had no drift width."
+That is a materially different — and more useful — finding, and it should replace the old one in
+the write-up rather than sit beside it.
+
+**Consequence for v0.2's direction.** The gate is met by a model, but not by the *edge* CNN, which
+is the arena-constrained artefact `TINY_MODEL_SPEC.md` specifies and the one that must run on the
+ESP32-S3. A GBT on window statistics is not deployable under §2's 64 KB arena as-is. So the honest
+position is: **drift augmentation is required in the generator regardless** (it is what makes any
+learned model viable under shift), and the CNN's remaining gap to both GBT and the thresholds is
+now a genuine, non-degenerate architecture/capacity question — the first point in this project at
+which regularization, capacity and augmentation-strength are testable questions rather than
+noise on top of a broken output. Not pursued in this pass, per the one-run scope.
 
 ### 4.1 The rule that prevents repeating the 100 % problem
 
@@ -1008,9 +1344,52 @@ where an examiner reads it first.
 | ID | Regime | Measures | Expected |
 |---|---|---|---|
 | **E1** | Synthetic, i.i.d. held-out | Pipeline correctness only | ~100 % — meaningless |
-| **E2** | Synthetic, **shifted generator** | Robustness to misspecification | The honest number |
+| **E2** | Synthetic, **shifted generator** | Robustness to misspecification | A **stress test**, not a deployment estimate — see §4.2a |
 | **E3** | **Real Safe recordings** | False alarms per hour | Decides deployability |
 | **E4** | **Real controlled excursions** | Per-class recall on real signals | Small-n, report CIs |
+
+> ### 4.2a E2 IS A STRESS TEST, NOT A DEPLOYMENT SCENARIO — finding, 16 August 2026
+>
+> **Every E2 number this project has ever quoted — including the 0.513 threshold baseline, the
+> retired 0.458 gate, v0.1's 0.244, and every figure in §4.0d–§4.0h — describes a stress test, and
+> none of them is a deployment-performance estimate.** This must appear wherever an E2 number is
+> reported.
+>
+> **The measurement.** `ShiftConfig.gain_drift` applies one shared **±10–20 % multiplicative**
+> range to every continuous channel. On O2, whose baseline is 20.9 % vol, that is **±2.09 to
+> ±4.18 % vol** — against a decision band (19.5–21.0) only **1.5 % vol wide**. The gain perturbation
+> alone is **1.4× to 2.8× the width of the entire decision band**, applied to an electrochemical
+> cell the system **field-calibrates to 20.9 in fresh air every session**
+> (`INFERENCE_CONTRACT.md` §2.1). A hardware-plausible figure for that part is ±2 % (§4.0g.2),
+> making E2's O2 gain **5–10× larger than the hardware supports**.
+>
+> The same comparison across all channels (§4.0g.3) shows the pattern: E2's *additive* offsets are
+> roughly hardware-plausible (within 1.3–1.6× of derived values), while its *gains* are 2–10×
+> larger, with O2 the extreme. E2 is therefore not a uniformly-inflated shift — it is specifically
+> the gain terms, and specifically worst on the narrowest-band channel.
+>
+> **Why this was not caught earlier.** The ±10–20 % range is defensible for the channels it was
+> presumably reasoned about (CO, CO2, CH4 span two or more orders of magnitude, so a percentage
+> gain is modest relative to their decision bands). Applying the same *percentage* to O2 — which
+> operates in a 7 % window of its nominal range — makes it enormous in absolute terms. A shared
+> multiplicative constant is the wrong parameterisation for a channel set with this much spread in
+> band-to-range ratio. The k-sweep (§4.0a.2–§4.0a.3) already established that `ShiftConfig`'s
+> CH4/H2S magnitudes were hand-picked and that the threshold baseline swings 0.48 → 0.21 across a
+> plausible range of one such constant; this is the same class of defect on a different channel,
+> found by deriving from hardware rather than by sweeping.
+>
+> **What follows, and what does not.**
+> - **E2 remains unchanged.** It is the fixed evaluation distribution for §4.0d–§4.0h, and altering
+>   it mid-diagnosis would invalidate comparison across every number in that sequence. This is a
+>   labelling correction, not a re-run.
+> - **E2 stays useful.** A pessimistic stress test is a legitimate and demanding instrument, and
+>   "survives a shift larger than the hardware can produce" is a meaningful robustness statement.
+>   It is simply not the same statement as "will perform at this level in a mine."
+> - **No E2 number may be presented as expected field performance**, in the paper, the slides or a
+>   README. Deployment performance is what E3 and E4 measure, and neither has data yet
+>   (`INFERENCE_CONTRACT.md` §2.1: no real recordings exist).
+> - **Re-deriving `ShiftConfig`'s magnitudes from hardware is queued work**, scoped separately, and
+>   should reuse §4.0g.2's per-channel method. Until then, report E2 with this caveat attached.
 
 **E2 is the workhorse and needs no hardware.** Perturb the generator with effects it never saw
 and evaluate the trained model *without retraining*:

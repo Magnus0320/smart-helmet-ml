@@ -14,18 +14,30 @@ semantics, class masking or record schema — those are contract-owned.
 
 ## 0. Role
 
-The TFLite Micro classifier running on the ESP32-S3. Per `INFERENCE_CONTRACT.md` §1 it is the
-**safety authority at all times**, not a fallback for the PC model.
+The TFLite Micro classifier running on the ESP32-S3. Per `INFERENCE_CONTRACT.md` §1 (revised
+16 Aug 2026 on the mentor's direction) it is the **offline-only fallback**: the PC model is primary
+and runs whenever the helmet has a link; this model takes over display authority when the link
+drops. It infers continuously in both states.
 
-That framing sets the standard for this document: this model needs *more* validation than the PC
-model, because it is what remains when everything else has failed. Every temptation to accept a
-weaker result here on the grounds that "the PC model covers it" is backwards.
+**The validation standard is unchanged by that demotion.** This is still the only model that runs
+when nothing else is available, so accepting a weaker result here on the grounds that "the PC model
+covers it" is exactly backwards — the PC model is precisely what is *not* covering it in the
+condition this model exists for. Arena, latency and quantisation behaviour must be measured on
+hardware (§5).
 
 ---
 
 ## 1. Why v0.1 needs retraining rather than reuse
 
 ### 1.0 The E2 result — measured, 9 August 2026
+
+> **E2 is a stress test, not a deployment estimate (finding, 16 Aug 2026).** `ShiftConfig`'s shared
+> ±10–20 % gain lands on O2 as ±2.09–4.18 % vol against a 1.5 % vol decision band — larger than the
+> whole band, on a cell field-calibrated to 20.9 every session, and 5–10× the hardware-plausible
+> ±2 %. **Every number in this table, the 0.458 gate below included, describes survival of a shift
+> more severe than deployment.** None is expected field performance; that is E3/E4, which have no
+> data. `PC_MODEL_SPEC.md` §4.2a. E2 is deliberately left unchanged — labelling correction, not a
+> re-run.
 
 | Regime | Accuracy | Note |
 |---|---|---|
@@ -231,6 +243,15 @@ Two further findings from the same harness run that bear on where v0.2 effort go
   thing that holds up is the threshold rule set, which encodes domain knowledge and learned nothing
   from the synthetic data. That isolates the fault to the training distribution rather than to
   model class or capacity.
+
+  > **Refined, 16 Aug 2026 — the conclusion was right, its scope was too broad.** This GBT was
+  > trained **without drift augmentation**. With hardware-derived drift augmentation added to
+  > training, the same model class on the same window statistics scores **0.664 on E2, beating the
+  > threshold baseline's 0.513 on every seed** (`PC_MODEL_SPEC.md` §4.0h). So the fault was indeed
+  > the training distribution — but specifically its **missing `Safe`-manifold drift width**, not
+  > "everything learned from this generator." The sharper statement: what fails under shift is
+  > anything trained on a generator whose `Safe` region has no drift width; fix that and a learned
+  > model does beat the rules.
 - **Float scores *worse* than int8 on E2** — 0.1285 against 0.2441. The v0.1 README's "quantisation
   gap 0.00 pp" was measured on E1 and is meaningless under shift. **§1.7a explains why and it is
   not regularisation:** int8 was truncating Temp/Hum corruption that float propagated faithfully.
@@ -472,6 +493,17 @@ catch fast single-channel excursions a 50 s window cannot. If v0.2 cannot clear 
 paper writes itself: a deterministic rule set outperformed a CNN on this problem at this data
 scale, and here is the measurement showing it. That is a publishable negative result, not a
 failure.
+
+> **Both sides of this comparison are stress-test numbers** (§1.0's box, `PC_MODEL_SPEC.md` §4.2a).
+> Clearing the gate means "beats the rules under a shift more severe than the hardware produces,"
+> which is the demanding direction and remains the right gate — but it is not a claim about field
+> performance, and neither figure may be quoted as one.
+>
+> **Superseded in part, 16 Aug 2026:** the "deterministic rules beat a CNN" framing above still
+> holds for the CNN, but `PC_MODEL_SPEC.md` §4.0h measured a **GBT on window statistics beating the
+> threshold baseline on E2 (0.664 vs 0.513, every seed)** once drift augmentation is added to
+> training. The publishable negative result is therefore narrower than this paragraph anticipated:
+> it is about *this arena-constrained CNN*, not about learned models on this problem.
 
 Note the chance level moved from 12.5 % to **14.3 %** with the drop to 7 classes. Re-baseline
 before comparing v0.2 numbers to the v0.1 figures above.
