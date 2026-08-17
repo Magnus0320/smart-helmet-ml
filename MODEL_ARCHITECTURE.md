@@ -16,7 +16,7 @@ The machine learning layer exists for the question thresholds handle badly: **do
 - **Methane versus cross-sensitivity.** The MQ-4 responds to LPG, alcohol, smoke and CO as well as methane — all present around diesel plant. Genuine methane displaces oxygen; a cross-sensitivity response does not. That is a two-channel discrimination a single-channel rule cannot make.
 - **Compounding drift.** A conjunction rule over several fixed thresholds inherits the drift of every channel it reads. Where a rigid rule degrades, a model trained across the drift distribution may not.
 
-Everything in this document follows from taking those two claims seriously enough to test them rather than assume them. Section 5 reports what happened when they were tested.
+Everything in this document follows from taking those two claims seriously enough to test them rather than assume them. §5 reports what happened when the *in-distribution* version of the claim was tested; §6.2 and §7.1 report the *under-drift* version, which is the one that survived.
 
 ### Position in the system
 
@@ -271,7 +271,7 @@ Nothing is relabelled `Safe`, and no hazard becomes undetectable.
 
 **Tested and false for all seven classes as currently generated** (§5.2). This was the implicit justification for keeping any class beyond `Safe` in a model's label space, and it did not survive being checked. It is recorded as retired rather than quietly dropped: four classes moved to deterministic alarms outright, and the two retained are not exceptions to the finding.
 
-### 6.2 The claim under test
+### 6.2 The claim under test — answered, and it splits in two
 
 > **v0.2 claims that a learned model degrades more gracefully than a fixed threshold under sensor drift.**
 
@@ -281,26 +281,68 @@ Measured by a single pre-registered gate:
 
 The gate is stated as a principle rather than a frozen number, deliberately. Earlier absolute targets were measured on configurations that have since changed — different class counts, different channel units, different shift magnitudes — and a frozen number can also be satisfied by a shift-configuration change that happens to depress the baseline. Requiring both sides to be measured in the same run cannot be gamed that way.
 
-**Reporting obligation:** per-class E1 and E2, model against threshold against gradient-boosted trees, for `Methane_Risk` and `Combined_Hazard` specifically. Aggregate macro-F1 would hide exactly the per-class result the gate exists to surface.
-
 **Reference floor.** Under E2's realised priors (90.8 / 4.6 / 4.6), a constant always-`Safe` predictor scores macro-F1 **0.3173**. Any model result below that line is a degenerate output, not a weak one, and is treated as an implementation defect rather than a measurement.
+
+**The answer, measured 16 August 2026 (§7.1), is two findings that must not be merged.**
+
+**Finding 1 — the premise holds. A learned model does beat the rules under drift.** The gradient-boosted-tree learner, trained on the same 7-column input and the same drift-augmented distribution, scores E2 macro-F1 **0.664 ± 0.040** against the threshold baseline's **0.513 ± 0.011** — winning on macro, on two of three classes, and **on every individual seed with no distributional overlap** (0.696 / 0.651 / 0.692 / 0.692 / 0.591 against roughly 0.50–0.53). This is the claim, and it is confirmed.
+
+**Finding 2 — the arena-constrained CNN does not realise it.** The edge CNN reaches E2 macro-F1 **0.392 ± 0.099** — above the always-`Safe` floor, so no longer degenerate, but **below the threshold baseline**. Its nominal per-class advantage on `Methane_Risk` is not reproducible and is not claimed as a win (§7.1).
+
+**The conclusion this supports.** The 64 KB tensor-arena constraint applies to the ESP32 model. It does not apply to the PC model, which is primary (§2). The measured finding is therefore that **the higher-capacity learner belongs on the dashboard host**, and the edge CNN's shortfall against the threshold layer is the **documented cost of offline operation** — the price paid for classification continuing when the link drops, quantified rather than assumed.
+
+That converts the compute-headroom rationale for PC-primary in §2 from an architectural assertion into a measured result. It is stated here as a conclusion about where capacity should sit, **not** as a claim about a built system: the higher-capacity PC model is specified and unbuilt, like the dilated TCN (§8). What has been measured is that capacity on the host side is where the gain is available.
 
 ---
 
 ## 7. Current status
 
-### 7.1 Result — pending
+### 7.1 Result — measured 16 August 2026
 
-> **PLACEHOLDER — final training run in progress**
+Final run: `eval/train_with_drift_augmentation.py`, 5 seeds, mean ± std.
+Raw: `eval/results/v02_drift_augmented_20260816T235600.json`. Analysis: `PC_MODEL_SPEC.md` §4.0h.
 
-| Class | E1 (NN / thr / GBT) | E2 (NN / thr / GBT) | E2 gap (NN − thr) |
-|---|---|---|---|
-| Safe | pending | pending | pending |
-| Methane_Risk | pending | pending | pending |
-| Combined_Hazard | pending | pending | pending |
-| macro (3 classes) | pending | pending | pending |
+**E1 — i.i.d. synthetic. Sanity check, not a performance claim.**
 
-**No conclusion about whether the model beats the baseline is drawn in this document.** It will be filled in from the completed runs, in either direction. A result showing the threshold baseline winning is a legitimate finding and will be reported as one.
+| Method | Safe | Methane_Risk | Combined_Hazard | Macro |
+|---|---|---|---|---|
+| always-Safe (constant) | 0.952 | 0.000 | 0.000 | 0.3173 |
+| NN (drift-augmented) | 1.000 ± 0.000 | 0.997 ± 0.001 | 0.995 ± 0.002 | 0.998 ± 0.001 |
+| Threshold baseline | 0.967 ± 0.002 | 0.595 ± 0.020 | 0.793 ± 0.020 | 0.785 ± 0.009 |
+| GBT (drift-augmented) | 1.000 ± 0.000 | 0.996 ± 0.001 | 0.997 ± 0.002 | 0.998 ± 0.001 |
+
+Both learners sit at ceiling in-distribution, and drift augmentation cost nothing there.
+
+**E2 — shifted generator. The honest number, and a stress test rather than a deployment estimate (§8).**
+
+| Method | Safe | Methane_Risk | Combined_Hazard | **Macro** |
+|---|---|---|---|---|
+| always-Safe (constant) | 0.952 | 0.000 | 0.000 | **0.3173** |
+| NN (drift-augmented) | 0.590 ± 0.124 | 0.425 ± 0.179 | 0.162 ± 0.012 | **0.392 ± 0.099** |
+| Threshold baseline | 0.637 ± 0.009 | 0.319 ± 0.012 | 0.584 ± 0.021 | **0.513 ± 0.011** |
+| **GBT (drift-augmented)** | **0.919 ± 0.025** | **0.568 ± 0.039** | 0.507 ± 0.067 | **0.664 ± 0.040** |
+
+**Read as two findings (§6.2): the premise is confirmed by the GBT; the arena-constrained CNN does not realise it.**
+
+> ### The CNN's `Methane_Risk` margin is not a win, and is not reported as one
+>
+> The CNN's mean `Methane_Risk` F1 exceeds the threshold baseline by **+0.107**, which technically satisfies the pre-registered rule. Per seed the gap is **+0.131, −0.184, +0.269, +0.332, −0.014** — three wins, two losses, σ = 0.179 against a mean gap of +0.107. Seed 2's macro is **0.224**, below the always-`Safe` constant.
+>
+> **A margin smaller than its own standard deviation is not a result.** It is recorded as not reproducible.
+>
+> This is the same discipline that discarded the evaluation-fitted threshold cutoffs and the hand-picked shift magnitude whose sweep moved the baseline 0.48 → 0.21. Holding that line everywhere except where a win happened to be available would cost the report more credibility than the win is worth.
+
+**The CNN's residual failure is specific, not general.** `Combined_Hazard` is 0.162 against the threshold's 0.584. The pooled confusion matrix shows the mechanism: **8,168 `Combined_Hazard` predictions against 750 true**, with **7,126 `Safe` windows misrouted there**.
+
+```
+                    predicted
+                Safe      MR      CH
+true  Safe      6394    1330    7126     (14,850)
+      MR          44     381     325     (   750)
+      CH          11      22     717     (   750)
+```
+
+`Safe` recall recovered; the `Safe`→`Combined_Hazard` boundary did not. That is a targeted capacity/regularisation question, not general fragility.
 
 ### 7.2 What the diagnostic sequence established
 
@@ -316,7 +358,19 @@ The first completed training run produced a degenerate output under E2. Rather t
 
 Pooled confusion matrix on the best variant showed a predicted-`Safe` fraction of 1.7 % against a true rate of 90.8 %, with within-hazard discrimination still intact. That is a specific signature — near-total loss of one boundary rather than general fragility — and it is more informative than the aggregate number that prompted the investigation.
 
-The working diagnosis is that the model was trained only on unshifted data, so it learned a boundary tight around a tightly-clustered `Safe` manifold, while the threshold rule survives the same drift because its cutoffs sit far above the `Safe` range and absorb it as margin. The final run tests that directly by training with hardware-derived drift augmentation. Augmentation magnitudes are derived from datasheet and hardware behaviour and are explicitly **not** drawn from the evaluation shift configuration, for the same reason the threshold cutoffs were re-derived analytically after being found fitted on the evaluation distribution.
+The working diagnosis was that the model had been trained only on unshifted data, so it learned a boundary tight around a tightly-clustered `Safe` manifold, while the threshold rule survives the same drift because its cutoffs sit far above the `Safe` range and absorb it as margin. The final run tested that directly by training with hardware-derived drift augmentation. Augmentation magnitudes were derived from datasheet and hardware behaviour and explicitly **not** drawn from the evaluation shift configuration, for the same reason the threshold cutoffs were re-derived analytically after being found fitted on the evaluation distribution.
+
+**Resolved — the diagnosis was correct.**
+
+| | pre-augmentation | drift-augmented | |
+|---|---|---|---|
+| `Safe` recall (E2, pooled n = 16,350) | **0.018** | **0.431** | **24× recovery** |
+| Total `Safe` predictions | 281 | 6,449 | of 14,850 true `Safe` |
+| E2 macro-F1 (NN) | 0.069 ± 0.014 | 0.392 ± 0.099 | |
+
+The output is no longer degenerate and the collapse attribution is closed.
+
+**The direction of the result is what makes it strong.** Every derived augmentation magnitude is **1.3–10× narrower** than the corresponding evaluation perturbation — on O2, the channel identified as the largest divergence, training augmentation is 5–10× smaller than what the evaluation applies. Recovering the boundary while training on a strictly narrower drift distribution than the model is then tested against is the informative direction: it is strong evidence that a too-tight training `Safe` manifold was the cause, because a wrong diagnosis would not have been rescued by an under-covering fix. This asymmetry was written down before the run, not after it.
 
 ### 7.3 Working
 
@@ -324,11 +378,16 @@ The working diagnosis is that the model was trained only on unshifted data, so i
 - Analytic derivation of CH4 threshold cutoffs from the published trigger band, with a regression test (`tests/test_baselines.py`) that fails if `baselines.py` ever drifts from the derivation.
 - Adversarial-shift evaluation harness (E1 / E2 / E2_hw) with threshold and gradient-boosted-tree baselines.
 - Feasibility studies for both retained classes, with results persisted to `eval/results/`.
+- **Final v0.2 training run with hardware-derived drift augmentation, complete** — 5 seeds, E1 and E2, all four methods, pooled confusion matrix. Results in §7.1, raw in `eval/results/v02_drift_augmented_20260816T235600.json`.
+- **Drift augmentation in the training path.** Required regardless of architecture: it is what makes *any* learned model viable under shift, and without it every learner in this project failed.
 
-### 7.4 In progress
+### 7.4 Open questions this result creates
 
-- Final v0.2 training run with drift augmentation.
-- Population of §7.1.
+These are now genuine, testable questions rather than noise on top of a broken output — which is itself a change of state.
+
+- **CNN capacity and regularisation.** The `Safe`→`Combined_Hazard` boundary (§7.1) is a specific failure with a specific signature. Dropout, weight decay, capacity and augmentation strength are all now measurable against a non-degenerate reference.
+- **Whether a higher-capacity host-side model realises the GBT's margin.** The finding in §6.2 is that capacity on the host is where the gain sits; the PC model that would exploit it is specified and unbuilt.
+- **Whether a GBT is deployable at the edge at all.** It is not, under the 64 KB arena as-is.
 
 ### 7.5 Not built this pass
 
@@ -352,6 +411,10 @@ Stated explicitly, as each affects how results should be interpreted.
 | **Cadence refactor deferred** | v0.2 trains on the generator's native 10-sample window rather than the specified 5 s tick with T=24. The refactor changes the input representation for both models and would invalidate every number measured before it, so it is better done as a clean break than mid-evaluation. |
 | **Dilated TCN specified but unbuilt** | `PC_MODEL_SPEC.md` §2.2 specifies a dilated backbone for the PC model; v0.2 trains the edge CNN for both roles. |
 | **On-device figures unmeasured** | Tensor arena and inference latency have never been measured on hardware. The 54 KB arena figure in older documents is an unverified estimate for v0.1, not this model. |
+| **Higher-capacity PC model specified but unbuilt** | §6.2's conclusion — that the higher-capacity learner belongs on the host — is a measured statement about where capacity pays, not a description of a deployed system. The model that would exploit it does not exist yet. |
+| **E2 is a stress test, not a deployment estimate** | `ShiftConfig`'s shared ±10–20 % multiplicative gain is 5–10× larger than hardware supports on O2, whose decision band is only 1.5 % vol wide. Every E2 number in this document — including the 0.513 threshold baseline — describes a stress test. `PC_MODEL_SPEC.md` §4.2a. |
+
+> **A standing project claim was reversed by this run, and the corrected version should be quoted instead.** Earlier documents record *"the GBT baseline collapses too — 0.1532 on E2; everything learned from this generator fails under shift, only the threshold rules survive,"* used to argue that the fault lay in the training distribution rather than in model class. **That GBT was trained without drift augmentation.** With it, the same model class on the same window statistics beats the rule set decisively (0.664 vs 0.513). The corrected statement: what failed under shift was not *everything learned from this generator*, but *everything learned from a generator whose `Safe` manifold had no drift width*. The old phrasing is the more quotable of the two and should not survive into the report.
 
 ---
 
@@ -366,6 +429,8 @@ Stated explicitly, as each affects how results should be interpreted.
 | Trigger form in `thresholds.js` / `server.js` — rise above session baseline, not absolute level | Dashboard | Dashboard/model agreement |
 | Fitted normalisation constants not persisted per seed | ML | Firmware header pair generation |
 | `PC_MODEL_SPEC.md` §2.1.5 specifies a 5-column input, predating the H2S expansion to 7 | ML | Spec accuracy — contract is authoritative |
+
+**Closed by the 16 August result.** The final training run and the population of §7.1 are complete; the collapse attribution is resolved (§7.2) rather than pending; and the question of whether *any* learned model beats the thresholds under drift is answered (§6.2). What remains open from that line of work is narrower and is listed in §7.4 — CNN capacity and regularisation, and whether a host-side model realises the margin the GBT demonstrates is available.
 
 **Resolved 16 August 2026.** `INFERENCE_CONTRACT.md` §1 previously stated the inverse of §2 of this document — that the on-helmet model was "the safety authority at all times, not a fallback." It has been rewritten to match, together with five downstream dependents (`TINY_MODEL_SPEC.md` §0, `PC_MODEL_SPEC.md` §0 and §3, `INFERENCE_CONTRACT.md` §5.2, `PROJECT_NOTES.md`, `README.md`). One substantive change came out of that reconciliation rather than being a wording fix: the contract's answer to "what protects the miner when the link drops" no longer rests on which model is primary, but on the argument given in §2 — which is independent of topology and stronger than the one it replaced.
 
