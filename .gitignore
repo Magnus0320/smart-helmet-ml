@@ -2,3 +2,10 @@
 __pycache__/
 *.pyc
 .venv/
+
+# Per-run training artefacts (models, GBTs, normalisation constants).
+# Regenerable from eval/train_with_drift_augmentation.py at a fixed seed set;
+# multi-MB binaries per run, so they are not committed.
+# artifacts/v0.2/PUBLISHED.json IS tracked -- it names the run whose numbers
+# the spec carries, and is the pointer needed to regenerate/locate that run.
+artifacts/v0.2/runs/

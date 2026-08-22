@@ -1,0 +1,37 @@
+{
+  "_what_this_file_is": [
+    "Pointer to the training run whose numbers the specs carry. Written deliberately,",
+    "never by eval/train_with_drift_augmentation.py -- deciding that a run is the",
+    "published one is a curation step, not a side effect of training.",
+    "artifacts/v0.2/runs/ is gitignored (multi-MB binaries per run); this file is tracked,",
+    "and is what lets a published run be located or regenerated."
+  ],
+
+  "published_run": "20260818T212932",
+  "published_run_dir": "artifacts/v0.2/runs/20260818T212932/",
+  "published_results_json": "eval/results/v02_drift_augmented_20260818T212932.json",
+  "produced_by": "eval/train_with_drift_augmentation.py",
+  "seeds": [1, 2, 3, 4, 5],
+
+  "reproducible": true,
+  "reproducibility_evidence": {
+    "verified_against_run": "20260818T212900",
+    "result": "Bit-identical. Every per-seed E1 and E2 metric, the pooled confusion matrix and Safe recall all matched exactly across two consecutive independent runs.",
+    "note": "Either run may be used; 20260818T212932 is nominated as published arbitrarily, since the two are identical."
+  },
+
+  "determinism_fixes_required": [
+    "keras.utils.set_random_seed(seed) replacing tf.random.set_seed(seed) + np.random.seed(seed). DOMINANT CAUSE: under Keras 3 (3.15.1) layer initializers draw from Keras's own seed generator, which tf.random.set_seed() does not touch -- two models built back-to-back after tf.random.set_seed(1) had different initial weights. Verified directly.",
+    "tf.config.experimental.enable_op_determinism() plus single-threaded intra/inter-op parallelism, addressing nondeterministic gradient accumulation order. NOT sufficient alone -- with only this fix, two runs still gave E2 macro 0.4119 vs 0.4509."
+  ],
+
+  "SPEC_SYNC_STATUS": "PENDING -- DO NOT TREAT THE SPEC AS MATCHING THIS RUN",
+  "spec_sync_detail": {
+    "pc_model_spec_4_0h_currently_reports": "The 20260816T235600 run (NN E2 macro 0.3924).",
+    "problem": "That run predates both determinism fixes and is NOT reproducible: three executions of the identical script gave 0.3924 / 0.3855 / 0.3644, with per-seed spread up to 0.17 -- larger than the +/-0.099 across-seed std the section quotes. Its artefacts were also overwritten before per-run versioning existed and cannot be recovered.",
+    "this_run_reports": "NN E2 macro 0.3667 +/- 0.0622; Safe recall 0.4635.",
+    "material_change": "The pre-registered rule in PC_MODEL_SPEC.md Sec4.0g.5 now lands on a DIFFERENT branch. Sec4.0h records 'RESULT -- beats constant AND beats threshold on >=1 class; set the gate', which depended on a Methane_Risk gap of +0.1067. Under the reproducible run that gap is -0.0037 and the verdict is 'HONEST NEGATIVE RESULT -- beats constant, loses to threshold.'",
+    "unaffected_findings": "The GBT and threshold baselines were bit-identical in every run before and after the fixes (GBT E2 macro 0.6644024872, threshold 0.5132372769), so Sec4.0h.4's finding that the GBT beats the threshold baseline is untouched. The Safe-recall recovery that confirms the Sec4.0f mechanism also holds throughout (0.43-0.55 across all runs against 0.018 pre-augmentation).",
+    "owner": "Spec update deliberately deferred -- Abhimanyu is sequencing document changes separately."
+  }
+}

@@ -28,6 +28,7 @@ import json
 import time
 from pathlib import Path
 
+import joblib
 import numpy as np
 import tensorflow as tf
 from tensorflow import keras
@@ -46,6 +47,26 @@ from eval.train_and_evaluate_v02_diagnostics_v2 import always_safe_baseline
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 SEEDS = [1, 2, 3, 4, 5]
+
+# Export destination. NEVER a fixed path -- every run gets its own directory,
+# keyed by run timestamp, one subdirectory per seed:
+#   artifacts/v0.2/runs/<run_timestamp>/seed_<N>/
+#       {model.keras, gbt.joblib, normalization.json, metadata.json}
+#
+# Versioned by run rather than flat because a flat path silently overwrites the
+# artefacts belonging to whatever run the spec quotes. That already happened
+# once (18 Aug 2026): diagnostic re-runs clobbered the models produced by the
+# run PC_MODEL_SPEC.md Sec4.0h reports, and the loss was unrecoverable.
+#
+# `artifacts/v0.2/PUBLISHED.json` names the run whose numbers the spec carries.
+# It is written deliberately, never by this script -- deciding that a run is
+# the published one is a curation step, not a side effect of training.
+#
+# Export is a pure side effect performed AFTER each seed's training and
+# evaluation have both finished -- it consumes no RNG and must not, because
+# the reported numbers have to reproduce bit-for-bit.
+ARTIFACT_ROOT = REPO_ROOT / "artifacts" / "v0.2"
+RUNS_ROOT = ARTIFACT_ROOT / "runs"
 
 # ---------------------------------------------------------------------------
 # HARDWARE-DERIVED AUGMENTATION MAGNITUDES -- PC_MODEL_SPEC.md Sec4.0g.2
@@ -69,6 +90,42 @@ GAIN_FRACTION = {"CO": 0.05, "CO2": 0.05, "O2": 0.02}
 OFFSET_SIGMA = {"CO": 1.0, "CO2": 25.0, "O2": 0.15}
 CH4_EPS_SIGMA = 0.04
 H2S_JITTER_PROB = 0.15
+
+
+def configure_determinism():
+    """Make Keras training bit-reproducible run-to-run. Approved 18 Aug 2026.
+
+    Why this is needed, measured rather than assumed: three identical runs of
+    this script produced three different CNN results (E2 macro 0.3924 / 0.3855
+    / 0.3644, with per-seed spread up to 0.17 -- larger than the across-seed
+    std the run reports). The GBT and threshold baselines were bit-identical to
+    6 dp across all three, and the GBT trains on the same augmented tensor the
+    CNN does, which localised the nondeterminism to Keras training alone rather
+    than to the data, the augmentation, the splits or the normalisation.
+
+    Cause: `tf.random.set_seed()` seeds weight initialisation and shuffling but
+    NOT op-level execution. Multi-threaded CPU reductions accumulate in
+    nondeterministic order, so identical inputs give slightly different
+    gradients, which compound over 60 epochs.
+
+    Both settings must run before any TF op executes -- the threading setters
+    raise RuntimeError once the runtime is initialised, so this is called at the
+    top of main(), before any dataset build or model construction.
+
+    NOT SUFFICIENT ON ITS OWN. Enabling op determinism alone left the CNN just
+    as unstable (two runs: E2 macro 0.4119 vs 0.4509). The dominant cause was
+    unseeded weight initialisation under Keras 3 -- see the seeding comment in
+    train_augmented(). Both fixes are required; this one addresses only the
+    gradient-accumulation-order half.
+
+    NOTE: this changes the CNN's numbers relative to any pre-18-Aug run. That is
+    expected and was approved: those numbers were one draw from an unstable
+    distribution and were never reproducible. GBT and threshold are unaffected
+    (they were already bit-identical).
+    """
+    tf.config.experimental.enable_op_determinism()
+    tf.config.threading.set_intra_op_parallelism_threads(1)
+    tf.config.threading.set_inter_op_parallelism_threads(1)
 
 
 def augment_window(w, rng):
@@ -122,8 +179,17 @@ def augment_batch(X, rng):
 
 
 def train_augmented(seed: int):
-    tf.random.set_seed(seed)
-    np.random.seed(seed)
+    # keras.utils.set_random_seed(), NOT tf.random.set_seed() -- measured
+    # 18 Aug 2026. Under Keras 3 (3.15 here) layer initializers draw from
+    # Keras's own seed generator, which tf.random.set_seed() does not touch:
+    # two models built back-to-back after tf.random.set_seed(1) had DIFFERENT
+    # initial weights, while after keras.utils.set_random_seed(1) they were
+    # identical. That unseeded initialisation -- not op-level nondeterminism --
+    # was the dominant cause of this script's run-to-run variance; enabling
+    # op determinism alone left the CNN just as unstable.
+    # set_random_seed() is a superset of the previous two calls: it seeds
+    # python `random`, numpy's global RNG and the backend framework seed.
+    keras.utils.set_random_seed(seed)
     aug_rng = np.random.default_rng(seed + 50_000)
 
     X_full, y_full, _ = build_dataset(
@@ -188,7 +254,108 @@ def evaluate_regime(model, gbt_model, X_full, y_full, mean, std):
     return out, nn_pred_class
 
 
-def run_seed(seed: int):
+def export_seed_artifacts(seed, model, gbt_model, mean, std, run_timestamp):
+    """Persist the trained model, the fitted GBT and the normalisation
+    constants for one seed. Pure side effect -- called only after that seed's
+    training and evaluation are complete, so it cannot perturb the RNG stream
+    the reported numbers depend on.
+
+    No TFLite conversion or quantisation here (deliberately out of scope for
+    this pass); this is the float-domain artefact set the header-pair
+    generation will later consume.
+    """
+    seed_dir = RUNS_ROOT / run_timestamp / f"seed_{seed}"
+    seed_dir.mkdir(parents=True, exist_ok=True)
+
+    model_path = seed_dir / "model.keras"
+    gbt_path = seed_dir / "gbt.joblib"
+    norm_path = seed_dir / "normalization.json"
+    meta_path = seed_dir / "metadata.json"
+
+    model.save(model_path)
+    joblib.dump(gbt_model, gbt_path)
+
+    columns = list(sg.MODEL_INPUT_COLUMNS)
+    mean_list = [float(v) for v in np.asarray(mean).ravel()]
+    std_list = [float(v) for v in np.asarray(std).ravel()]
+    assert len(columns) == len(mean_list) == len(std_list) == sg.N_MODEL_INPUT_COLUMNS, \
+        "normalisation vector length must match the contract Sec2.1a column count"
+
+    onehot_cols = [c for c in columns if c.startswith("H2S_state_")]
+    norm = {
+        "seed": seed,
+        "run_timestamp": run_timestamp,
+        "model_version": "v0.2",
+        "schema_version": "2.0",
+        "n_columns": sg.N_MODEL_INPUT_COLUMNS,
+        "columns": columns,
+        "mean": mean_list,
+        "std": std_list,
+        "per_column": [
+            {"index": i, "column": c, "mean": m, "std": s}
+            for i, (c, m, s) in enumerate(zip(columns, mean_list, std_list))
+        ],
+        "notes": [
+            "Column order is INFERENCE_CONTRACT.md Sec2.1a and is a FIRMWARE CONTRACT. A silent "
+            "reorder produces a model that runs without error and predicts nonsense -- there is no "
+            "shape mismatch to catch it, since every column is a plausible float.",
+            f"The three H2S one-hot columns ({', '.join(onehot_cols)}) carry mean 0.0 / std 1.0 "
+            "BY DESIGN, not because the fit degenerated. Standardising a binary indicator rescales "
+            "it without benefit. See MODEL_ARCHITECTURE.md Sec3.3 and "
+            "eval/train_and_evaluate_v02.py::fit_normalization.",
+            "Statistics are fitted on the DRIFT-AUGMENTED TRAINING SPLIT ONLY -- not the full "
+            "dataset, not any evaluation split. Augmented, because that is what the model sees "
+            "(PC_MODEL_SPEC.md Sec4.0g.4).",
+            "Standard deviations below 1e-6 are replaced by 1.0 to avoid division by a degenerate "
+            "scale.",
+            "Standardisation against the training distribution, NOT min-max against datasheet "
+            "ranges -- O2's decision band is under 6% of its nominal 0-25 range and min-max would "
+            "compress the hazard signal into a sliver.",
+            "Apply as (x - mean) / std per column, before the model. Float domain; no "
+            "quantisation applied in this pass.",
+        ],
+    }
+    with open(norm_path, "w") as f:
+        json.dump(norm, f, indent=2)
+
+    meta = {
+        "seed": seed,
+        "run_timestamp": run_timestamp,
+        "model_version": "v0.2",
+        "produced_by": "eval/train_with_drift_augmentation.py",
+        "results_json": f"eval/results/v02_drift_augmented_{run_timestamp}.json",
+        "model_classes": list(MODEL_CLASSES),
+        "input_shape": [sg.WINDOW_SIZE, sg.N_MODEL_INPUT_COLUMNS],
+        "files": {
+            "keras_model": model_path.name,
+            "gbt": gbt_path.name,
+            "normalization": norm_path.name,
+        },
+        "augmentation": {
+            "gain_fraction": GAIN_FRACTION,
+            "offset_sigma": OFFSET_SIGMA,
+            "ch4_eps_sigma": CH4_EPS_SIGMA,
+            "h2s_jitter_prob": H2S_JITTER_PROB,
+            "sourcing": "PC_MODEL_SPEC.md Sec4.0g.2 -- hardware-derived, not from ShiftConfig",
+        },
+        "tflite_converted": False,
+        "quantised": False,
+        "op_determinism_enabled": True,
+    }
+    with open(meta_path, "w") as f:
+        json.dump(meta, f, indent=2)
+
+    return {
+        "seed": seed,
+        "dir": str(seed_dir.relative_to(REPO_ROOT)),
+        "keras_model": str(model_path.relative_to(REPO_ROOT)),
+        "gbt": str(gbt_path.relative_to(REPO_ROOT)),
+        "normalization": str(norm_path.relative_to(REPO_ROOT)),
+        "metadata": str(meta_path.relative_to(REPO_ROOT)),
+    }
+
+
+def run_seed(seed: int, run_timestamp: str):
     model, gbt_model, mean, std = train_augmented(seed)
 
     X_e1, y_e1, _ = build_dataset(
@@ -202,27 +369,44 @@ def run_seed(seed: int):
 
     res_e1, _ = evaluate_regime(model, gbt_model, X_e1, y_e1, mean, std)
     res_e2, nn_pred_e2 = evaluate_regime(model, gbt_model, X_e2, y_e2, mean, std)
-    return res_e1, res_e2, y_e2, nn_pred_e2
+
+    # Export last: training and both evaluations are already complete, so this
+    # cannot affect any reported number.
+    artifacts = export_seed_artifacts(seed, model, gbt_model, mean, std, run_timestamp)
+
+    return res_e1, res_e2, y_e2, nn_pred_e2, artifacts
 
 
 def main():
+    # Must precede every TF op, including the first model build.
+    configure_determinism()
+
+    # One timestamp for the whole run, shared by the results JSON filename and
+    # every seed's metadata.json, so artefacts and results can be matched up.
+    run_timestamp = time.strftime("%Y%m%dT%H%M%S")
+
     print("Drift augmentation (hardware-derived, PC_MODEL_SPEC Sec4.0g.2):")
+    print("  op determinism: ENABLED (single-threaded intra/inter-op)")
     print(f"  gain fraction : {GAIN_FRACTION}")
     print(f"  offset sigma  : {OFFSET_SIGMA}")
     print(f"  CH4 eps sigma : {CH4_EPS_SIGMA} (ratio form)")
     print(f"  H2S jitter p  : {H2S_JITTER_PROB}")
+    print(f"  run timestamp : {run_timestamp}")
+    print(f"  artifacts     : {ARTIFACT_ROOT.relative_to(REPO_ROOT)}/seed_<N>/")
 
-    all_e1, all_e2, y_pool, pred_pool = [], [], [], []
+    all_e1, all_e2, y_pool, pred_pool, all_artifacts = [], [], [], [], []
     for seed in SEEDS:
         print(f"\n=== seed {seed} ===")
-        e1, e2, y_e2, nn_pred_e2 = run_seed(seed)
+        e1, e2, y_e2, nn_pred_e2, artifacts = run_seed(seed, run_timestamp)
         print("  E1:", json.dumps(e1["nn"]))
         print("  E2 nn:", json.dumps(e2["nn"]))
         print("  E2 thr:", json.dumps(e2["threshold"]))
+        print("  exported:", artifacts["dir"])
         all_e1.append(e1)
         all_e2.append(e2)
         y_pool.append(y_e2)
         pred_pool.append(nn_pred_e2)
+        all_artifacts.append(artifacts)
 
     methods = ["nn", "threshold", "gbt", "always_safe"]
 
@@ -290,10 +474,14 @@ def main():
 
     out_dir = REPO_ROOT / "eval" / "results"
     out_dir.mkdir(parents=True, exist_ok=True)
-    out_path = out_dir / f"v02_drift_augmented_{time.strftime('%Y%m%dT%H%M%S')}.json"
+    out_path = out_dir / f"v02_drift_augmented_{run_timestamp}.json"
     with open(out_path, "w") as f:
         json.dump({
             "seeds": SEEDS,
+            "run_timestamp": run_timestamp,
+            # Seed -> artefact paths. Each seed's metadata.json carries the same
+            # run_timestamp, so results and artefacts can be matched both ways.
+            "artifacts": {str(a["seed"]): a for a in all_artifacts},
             "augmentation": {
                 "gain_fraction": GAIN_FRACTION, "offset_sigma": OFFSET_SIGMA,
                 "ch4_eps_sigma": CH4_EPS_SIGMA, "h2s_jitter_prob": H2S_JITTER_PROB,
