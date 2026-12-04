@@ -63,15 +63,16 @@ SEED = 1
 WINDOWS_PER_CLASS = 10
 REPLAY_CLASSES = ["Safe", "Methane_Risk", "Combined_Hazard"]
 
-# server.js: HEARTBEAT_TIMEOUT_MS = 3000. A POST arriving after that much
-# silence starts a NEW recording session, which clears the ring buffer. We
-# deliberately provoke exactly one such rotation BEFORE row 1 so the buffer is
-# guaranteed empty at the start of the run -- otherwise a previous replay's
-# leftover rows sit in the buffer and row 1 returns a prediction instead of
-# "warming_up". Inside the run the interval stays far below this, so the whole
-# replay lives in one session and the buffer is never cleared again.
-HEARTBEAT_TIMEOUT_MS = 3000
-PREFLIGHT_WAIT_S = (HEARTBEAT_TIMEOUT_MS / 1000.0) + 0.4
+# server.js: a POST arriving after SESSION_GAP_MS (60 s, from init.js) of
+# silence starts a NEW recording session, which clears the ring buffer. (Since
+# 5b25ad4 the 8 s HEARTBEAT_TIMEOUT_MS only governs the dashboard's online flag,
+# not session rotation.) We deliberately provoke exactly one rotation BEFORE
+# row 1 so the buffer is guaranteed empty at the start of the run -- otherwise a
+# previous replay's leftover rows sit in the buffer and row 1 returns a
+# prediction instead of "warming_up". Inside the run the interval stays far
+# below this, so the whole replay lives in one session.
+SESSION_GAP_MS = 60_000
+PREFLIGHT_WAIT_S = (SESSION_GAP_MS / 1000.0) + 0.4
 
 WINDOW_SIZE = sg.WINDOW_SIZE  # 10
 
@@ -185,10 +186,10 @@ def main():
     args = parser.parse_args()
 
     interval_ms = 2000 if args.realtime else args.interval_ms
-    if interval_ms / 1000.0 >= HEARTBEAT_TIMEOUT_MS / 1000.0:
+    if interval_ms / 1000.0 >= SESSION_GAP_MS / 1000.0:
         raise SystemExit(
-            f"ABORT: --interval-ms {interval_ms} is at or above HEARTBEAT_TIMEOUT_MS "
-            f"({HEARTBEAT_TIMEOUT_MS}); the server would rotate the session mid-run and "
+            f"ABORT: --interval-ms {interval_ms} is at or above SESSION_GAP_MS "
+            f"({SESSION_GAP_MS}); the server would rotate the session mid-run and "
             "clear the ring buffer between rows."
         )
 
