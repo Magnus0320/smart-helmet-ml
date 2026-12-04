@@ -3,6 +3,10 @@ __pycache__/
 *.pyc
 .venv/
 
+# Replay logs from serving/replay_session.py -- one JSONL per run, regenerable
+# by re-running the script against a live backend + sidecar.
+serving/replays/
+
 # Per-run training artefacts (models, GBTs, normalisation constants).
 # Regenerable from eval/train_with_drift_augmentation.py at a fixed seed set;
 # multi-MB binaries per run, so they are not committed.
