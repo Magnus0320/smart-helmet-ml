@@ -1,0 +1,86 @@
+{
+  "seed": 2,
+  "run_timestamp": "20260818T212932",
+  "model_version": "v0.2",
+  "schema_version": "2.0",
+  "n_columns": 7,
+  "columns": [
+    "CO",
+    "CO2",
+    "CH4",
+    "H2S_state_0",
+    "H2S_state_1",
+    "H2S_state_2",
+    "O2"
+  ],
+  "mean": [
+    18.446874618530273,
+    526.728515625,
+    0.1654379814863205,
+    0.0,
+    0.0,
+    0.0,
+    20.56450080871582
+  ],
+  "std": [
+    55.73899459838867,
+    230.2766571044922,
+    0.28901436924934387,
+    1.0,
+    1.0,
+    1.0,
+    0.8369652032852173
+  ],
+  "per_column": [
+    {
+      "index": 0,
+      "column": "CO",
+      "mean": 18.446874618530273,
+      "std": 55.73899459838867
+    },
+    {
+      "index": 1,
+      "column": "CO2",
+      "mean": 526.728515625,
+      "std": 230.2766571044922
+    },
+    {
+      "index": 2,
+      "column": "CH4",
+      "mean": 0.1654379814863205,
+      "std": 0.28901436924934387
+    },
+    {
+      "index": 3,
+      "column": "H2S_state_0",
+      "mean": 0.0,
+      "std": 1.0
+    },
+    {
+      "index": 4,
+      "column": "H2S_state_1",
+      "mean": 0.0,
+      "std": 1.0
+    },
+    {
+      "index": 5,
+      "column": "H2S_state_2",
+      "mean": 0.0,
+      "std": 1.0
+    },
+    {
+      "index": 6,
+      "column": "O2",
+      "mean": 20.56450080871582,
+      "std": 0.8369652032852173
+    }
+  ],
+  "notes": [
+    "Column order is INFERENCE_CONTRACT.md Sec2.1a and is a FIRMWARE CONTRACT. A silent reorder produces a model that runs without error and predicts nonsense -- there is no shape mismatch to catch it, since every column is a plausible float.",
+    "The three H2S one-hot columns (H2S_state_0, H2S_state_1, H2S_state_2) carry mean 0.0 / std 1.0 BY DESIGN, not because the fit degenerated. Standardising a binary indicator rescales it without benefit. See MODEL_ARCHITECTURE.md Sec3.3 and eval/train_and_evaluate_v02.py::fit_normalization.",
+    "Statistics are fitted on the DRIFT-AUGMENTED TRAINING SPLIT ONLY -- not the full dataset, not any evaluation split. Augmented, because that is what the model sees (PC_MODEL_SPEC.md Sec4.0g.4).",
+    "Standard deviations below 1e-6 are replaced by 1.0 to avoid division by a degenerate scale.",
+    "Standardisation against the training distribution, NOT min-max against datasheet ranges -- O2's decision band is under 6% of its nominal 0-25 range and min-max would compress the hazard signal into a sliver.",
+    "Apply as (x - mean) / std per column, before the model. Float domain; no quantisation applied in this pass."
+  ]
+}

@@ -1,0 +1,39 @@
+{
+  "seed": 1,
+  "run_timestamp": "20260818T212932",
+  "model_version": "v0.2",
+  "produced_by": "eval/train_with_drift_augmentation.py",
+  "results_json": "eval/results/v02_drift_augmented_20260818T212932.json",
+  "model_classes": [
+    "Safe",
+    "Methane_Risk",
+    "Combined_Hazard"
+  ],
+  "input_shape": [
+    10,
+    7
+  ],
+  "files": {
+    "keras_model": "model.keras",
+    "gbt": "gbt.joblib",
+    "normalization": "normalization.json"
+  },
+  "augmentation": {
+    "gain_fraction": {
+      "CO": 0.05,
+      "CO2": 0.05,
+      "O2": 0.02
+    },
+    "offset_sigma": {
+      "CO": 1.0,
+      "CO2": 25.0,
+      "O2": 0.15
+    },
+    "ch4_eps_sigma": 0.04,
+    "h2s_jitter_prob": 0.15,
+    "sourcing": "PC_MODEL_SPEC.md Sec4.0g.2 -- hardware-derived, not from ShiftConfig"
+  },
+  "tflite_converted": false,
+  "quantised": false,
+  "op_determinism_enabled": true
+}
